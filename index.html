@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PostureCheck — Local Mac Squat Posture Trainer</title>
+    <meta
+      name="description"
+      content="100% local, on-device squat posture analyzer for macOS. Real-time pose tracking via webcam, local video, or built-in simulator with zero cloud uploads."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2310b981'/%3E%3Ccircle cx='16' cy='10' r='3' fill='%230f1114'/%3E%3Cpath d='M16 14v7m0 0-4 6m4-6 4 6m-6-10h4' stroke='%230f1114' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <h1 class="brand-title">PostureCheck</h1>
+        </div>
+
+        <nav class="mode-tabs" aria-label="Input source">
+          <button id="mode-webcam" type="button" class="mode-tab is-active" data-mode="webcam">
+            Webcam
+          </button>
+          <button id="mode-simulate" type="button" class="mode-tab" data-mode="simulate">
+            Simulator
+          </button>
+          <button id="mode-video" type="button" class="mode-tab" data-mode="video">
+            Local Video
+          </button>
+        </nav>
+
+        <div class="local-pill" title="Pose detection and analysis run 100% locally in your browser">
+          <span class="local-dot" aria-hidden="true"></span>
+          <span>100% Local</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage-column" aria-label="Live posture stage">
+          <div id="stage-frame" class="stage-frame">
+            <canvas id="stage-canvas"></canvas>
+            <video id="webcam-video" playsinline muted class="sr-only"></video>
+
+            <div id="stage-overlay" class="stage-overlay">
+              <div class="overlay-card">
+                <p id="overlay-eyebrow" class="overlay-eyebrow">ON-DEVICE VISION</p>
+                <h2 id="overlay-title" class="overlay-title">Ready to check your squat form</h2>
+                <p id="overlay-message" class="overlay-message">
+                  Video stays on your Mac. Start your camera or launch the live simulator to test posture detection immediately.
+                </p>
+                <div class="overlay-actions">
+                  <button id="btn-overlay-camera" type="button" class="btn btn-primary">
+                    Start Mac Camera
+                  </button>
+                  <label
+                    id="btn-overlay-video"
+                    for="video-upload"
+                    class="btn btn-primary"
+                    hidden
+                  >
+                    Choose Video File
+                  </label>
+                  <button id="btn-try-simulator" type="button" class="btn btn-secondary">
+                    Try Live Simulator
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="controls-bar">
+            <div class="controls-left">
+              <div id="controls-webcam" class="control-group">
+                <button id="btn-camera-toggle" type="button" class="btn btn-primary">
+                  Start Camera
+                </button>
+                <select id="camera-select" class="select-input" aria-label="Select camera">
+                  <option value="">Default Mac Camera</option>
+                </select>
+              </div>
+
+              <div id="controls-simulate" class="control-group" hidden>
+                <label for="scenario-select" class="control-label">Scenario</label>
+                <select
+                  id="scenario-select"
+                  class="select-input"
+                  aria-label="Simulator scenario"
+                ></select>
+              </div>
+
+              <div id="controls-video" class="control-group" hidden>
+                <label for="video-upload" class="btn btn-primary file-trigger">
+                  Choose Video File
+                </label>
+                <input
+                  id="video-upload"
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime,video/*"
+                  class="sr-only"
+                />
+                <span id="video-filename" class="file-name">No clip selected</span>
+              </div>
+            </div>
+
+            <div class="controls-right">
+              <button
+                id="btn-mirror"
+                type="button"
+                class="btn btn-ghost"
+                aria-pressed="true"
+                title="Flip stage horizontally"
+              >
+                Mirror: On
+              </button>
+              <button
+                id="btn-reset"
+                type="button"
+                class="btn btn-ghost"
+                title="Reset rep counter and posture session"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="panel-column" aria-label="Posture feedback">
+          <section class="panel-card exercise-card">
+            <div class="exercise-header">
+              <span class="card-kicker">Detected Exercise</span>
+              <div class="badge-row">
+                <span id="phase-badge" class="meta-badge">Standing</span>
+                <span id="view-badge" class="meta-badge">Front View</span>
+              </div>
+            </div>
+            <div id="exercise-label" class="exercise-name">Ready</div>
+          </section>
+
+          <section id="verdict-card" class="panel-card verdict-card" data-status="ready">
+            <div class="verdict-label-row">
+              <span id="verdict-tag" class="verdict-tag">READY</span>
+            </div>
+            <div id="posture-headline" class="verdict-headline">READY TO START</div>
+            <p id="primary-cue" class="verdict-cue">
+              Stand in full view of the camera to begin squat analysis.
+            </p>
+          </section>
+
+          <section class="panel-card checks-card">
+            <div class="card-header-row">
+              <h2 class="card-title">Live Posture Checks</h2>
+              <span class="card-subtitle">Squat Form</span>
+            </div>
+            <ul id="checks-list" class="checks-list"></ul>
+          </section>
+
+          <section id="rep-summary" class="panel-card rep-card">
+            <div class="card-header-row">
+              <h2 class="card-title">Session Summary</h2>
+              <span id="rep-last-verdict" class="rep-verdict-pill" data-verdict="none">
+                No reps yet
+              </span>
+            </div>
+            <div class="rep-metrics">
+              <div class="rep-stat">
+                <span id="rep-total" class="rep-value">0</span>
+                <span class="rep-label">Total Reps</span>
+              </div>
+              <div class="rep-divider" aria-hidden="true"></div>
+              <div class="rep-stat">
+                <span id="rep-good" class="rep-value rep-value-good">0</span>
+                <span class="rep-label">Good Posture</span>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
