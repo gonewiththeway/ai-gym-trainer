@@ -9,10 +9,16 @@ import {
   lerp,
   midpoint,
 } from '../src/core/geometry';
-import { generateSimulatedPose, SIMULATOR_SCENARIOS } from '../src/core/simulator';
+import {
+  DUAL_SIMULATOR_SCENARIOS,
+  generateDualSimulatedPose,
+  generateSimulatedPose,
+  SIMULATOR_SCENARIOS,
+} from '../src/core/simulator';
 import { LandmarkSmoother } from '../src/core/smoother';
 import { SquatPostureAnalyzer } from '../src/core/squatAnalyzer';
 import {
+  DualSimulatorScenarioId,
   NormalizedLandmark,
   POSE_LANDMARKS,
   PostureAnalysis,
@@ -39,6 +45,27 @@ function runScenario(
     const t = i / fps;
     const pose = generateSimulatedPose(scenarioId, t);
     results.push(analyzer.analyze(pose));
+  }
+
+  return results;
+}
+
+function runDualScenario(
+  scenarioId: DualSimulatorScenarioId,
+  durationSec = 3.5,
+  fps = 30,
+  smoothingAlpha?: number
+): PostureAnalysis[] {
+  const analyzer = new SquatPostureAnalyzer(
+    smoothingAlpha !== undefined ? { smoothingAlpha } : undefined
+  );
+  const totalFrames = Math.round(durationSec * fps);
+  const results: PostureAnalysis[] = [];
+
+  for (let i = 0; i <= totalFrames; i += 1) {
+    const t = i / fps;
+    const { front, side } = generateDualSimulatedPose(scenarioId, t);
+    results.push(analyzer.analyzeDual(front, side));
   }
 
   return results;
@@ -405,3 +432,180 @@ describe('Simulator scenarios', () => {
     expect(shallowRaw[shallowRaw.length - 1].lastRepVerdict).toBe('needs-fix');
   });
 });
+
+describe('Dual-Camera Fusion (analyzeDual)', () => {
+  it('defines all 4 expected dual simulator scenarios', () => {
+    expect(DUAL_SIMULATOR_SCENARIOS).toHaveLength(4);
+    expect(DUAL_SIMULATOR_SCENARIOS.map((s) => s.id)).toEqual([
+      'dual-good-squat',
+      'dual-lean-and-valgus',
+      'dual-shallow-and-tilt',
+      'dual-standing-idle',
+    ]);
+  });
+
+  it('dual-good-squat: completes 1 good rep with dual fusion and tagged sources', () => {
+    const frames = runDualScenario('dual-good-squat');
+    const last = frames[frames.length - 1];
+
+    expect(frames.every((f) => f.view === 'dual')).toBe(true);
+    expect(
+      frames.every(
+        (f) => f.activeCameras?.front === true && f.activeCameras?.side === true
+      )
+    ).toBe(true);
+    expect(
+      frames.every(
+        (f) => f.checks.length === 4 && f.checks.every((c) => c.status === 'ok')
+      )
+    ).toBe(true);
+
+    for (const f of frames) {
+      const byId = Object.fromEntries(f.checks.map((c) => [c.id, c]));
+      expect(byId['torso-lean'].source).toBe('side');
+      expect(byId['squat-depth'].source).toBe('side');
+      expect(byId['knee-alignment'].source).toBe('front');
+      expect(byId['hip-symmetry'].source).toBe('front');
+    }
+
+    expect(last.phase).toBe('standing');
+    expect(last.repCount).toBe(1);
+    expect(last.goodRepCount).toBe(1);
+    expect(last.lastRepVerdict).toBe('good');
+    expect(last.lastRepIssues).toEqual([]);
+  });
+
+  it('dual-lean-and-valgus: simultaneously flags torso-lean (side) and knee-alignment (front)', () => {
+    const frames = runDualScenario('dual-lean-and-valgus');
+    const last = frames[frames.length - 1];
+
+    expect(frames.every((f) => f.view === 'dual')).toBe(true);
+
+    const simultaneousErrorFrames = frames.filter((f) => {
+      const torso = f.checks.find((c) => c.id === 'torso-lean');
+      const knee = f.checks.find((c) => c.id === 'knee-alignment');
+      return (
+        torso?.status === 'error' &&
+        torso?.source === 'side' &&
+        knee?.status === 'error' &&
+        knee?.source === 'front'
+      );
+    });
+    expect(simultaneousErrorFrames.length).toBeGreaterThan(5);
+
+    expect(last.repCount).toBe(1);
+    expect(last.goodRepCount).toBe(0);
+    expect(last.lastRepVerdict).toBe('needs-fix');
+    expect(last.lastRepIssues.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('dual-shallow-and-tilt: simultaneously flags squat-depth (side) and hip-symmetry (front)', () => {
+    const frames = runDualScenario('dual-shallow-and-tilt');
+    const last = frames[frames.length - 1];
+
+    expect(frames.every((f) => f.view === 'dual')).toBe(true);
+
+    const simultaneousErrorFrames = frames.filter((f) => {
+      const depth = f.checks.find((c) => c.id === 'squat-depth');
+      const hip = f.checks.find((c) => c.id === 'hip-symmetry');
+      return (
+        depth?.status === 'error' &&
+        depth?.source === 'side' &&
+        hip?.status === 'error' &&
+        hip?.source === 'front'
+      );
+    });
+    expect(simultaneousErrorFrames.length).toBeGreaterThan(5);
+
+    expect(last.repCount).toBe(1);
+    expect(last.goodRepCount).toBe(0);
+    expect(last.lastRepVerdict).toBe('needs-fix');
+    expect(last.lastRepIssues.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('dual-standing-idle: stays standing/ready with 0 reps', () => {
+    const frames = runDualScenario('dual-standing-idle');
+
+    expect(frames.every((f) => f.view === 'dual')).toBe(true);
+    expect(frames.every((f) => f.exercise === 'standing')).toBe(true);
+    expect(frames.every((f) => f.status === 'ready')).toBe(true);
+    expect(frames.every((f) => f.repCount === 0)).toBe(true);
+    expect(
+      frames.every(
+        (f) => f.checks.length === 4 && f.checks.every((c) => c.status === 'ok')
+      )
+    ).toBe(true);
+  });
+
+  it('falls back gracefully when only front or only side camera is provided', () => {
+    // Front only (sideLandmarks = null)
+    const frontOnlyAnalyzer = new SquatPostureAnalyzer();
+    const frontOnlyFrames: PostureAnalysis[] = [];
+    for (let i = 0; i <= 105; i += 1) {
+      const t = i / 30;
+      const frontPose = generateSimulatedPose('knee-valgus', t);
+      frontOnlyFrames.push(frontOnlyAnalyzer.analyzeDual(frontPose, null));
+    }
+    const lastFront = frontOnlyFrames[frontOnlyFrames.length - 1];
+    expect(
+      frontOnlyFrames.every(
+        (f) =>
+          f.activeCameras?.front === true && f.activeCameras?.side === false
+      )
+    ).toBe(true);
+    expect(
+      frontOnlyFrames.every((f) => f.checks.every((c) => c.source === 'front'))
+    ).toBe(true);
+    expect(
+      frontOnlyFrames.some((f) =>
+        f.checks.some((c) => c.id === 'knee-alignment' && c.status === 'error')
+      )
+    ).toBe(true);
+    expect(lastFront.repCount).toBe(1);
+    expect(lastFront.goodRepCount).toBe(0);
+
+    // Side only (frontLandmarks = null)
+    const sideOnlyAnalyzer = new SquatPostureAnalyzer();
+    const sideOnlyFrames: PostureAnalysis[] = [];
+    for (let i = 0; i <= 105; i += 1) {
+      const t = i / 30;
+      const sidePose = generateSimulatedPose('good-squat', t);
+      sideOnlyFrames.push(sideOnlyAnalyzer.analyzeDual(null, sidePose));
+    }
+    const lastSide = sideOnlyFrames[sideOnlyFrames.length - 1];
+    expect(
+      sideOnlyFrames.every(
+        (f) =>
+          f.activeCameras?.front === false && f.activeCameras?.side === true
+      )
+    ).toBe(true);
+    expect(
+      sideOnlyFrames.every((f) => f.checks.every((c) => c.source === 'side'))
+    ).toBe(true);
+    expect(lastSide.repCount).toBe(1);
+    expect(lastSide.goodRepCount).toBe(1);
+  });
+
+  it('handles no-person and adjust-framing in analyzeDual', () => {
+    const analyzer = new SquatPostureAnalyzer({ smoothingAlpha: 1 });
+
+    // Case A: neither has landmarks
+    const noPerson = analyzer.analyzeDual(null, null);
+    expect(noPerson.status).toBe('no-person');
+    expect(noPerson.view).toBe('dual');
+    expect(noPerson.activeCameras).toEqual({ front: false, side: false });
+
+    // Case B: neither passes framing
+    const badFront = makeBasePose();
+    badFront[POSE_LANDMARKS.LEFT_ANKLE].visibility = 0.1;
+    const badSide = generateSimulatedPose('good-squat', 0.5);
+    badSide[POSE_LANDMARKS.RIGHT_KNEE].visibility = 0.2;
+    badSide[POSE_LANDMARKS.LEFT_KNEE].visibility = 0.2;
+
+    const adjustFraming = analyzer.analyzeDual(badFront, badSide);
+    expect(adjustFraming.status).toBe('adjust-framing');
+    expect(adjustFraming.view).toBe('dual');
+    expect(adjustFraming.activeCameras).toEqual({ front: false, side: false });
+  });
+});
+

@@ -45,7 +45,7 @@ export type ExerciseType = 'none' | 'standing' | 'squat';
 
 export type SquatPhase = 'standing' | 'descending' | 'bottom' | 'ascending';
 
-export type CameraView = 'front' | 'side-left' | 'side-right';
+export type CameraView = 'front' | 'side-left' | 'side-right' | 'dual';
 
 export type PostureStatus =
   | 'no-person'
@@ -62,6 +62,8 @@ export type PostureCheckId =
   | 'knee-alignment'
   | 'hip-symmetry';
 
+export type CheckSource = 'front' | 'side' | 'single';
+
 export interface PostureCheck {
   id: PostureCheckId;
   label: string;
@@ -69,6 +71,7 @@ export interface PostureCheck {
   message: string;
   valueLabel: string;
   affectedJoints: number[];
+  source?: CheckSource;
 }
 
 export interface PostureMetrics {
@@ -94,6 +97,10 @@ export interface PostureAnalysis {
   goodRepCount: number;
   lastRepVerdict: 'none' | 'good' | 'needs-fix';
   lastRepIssues: string[];
+  activeCameras?: {
+    front: boolean;
+    side: boolean;
+  };
 }
 
 export type SimulatorScenarioId =
@@ -110,4 +117,22 @@ export interface SimulatorScenario {
   description: string;
   view: CameraView;
   expectedStatus: 'good' | 'needs-fix' | 'ready';
+}
+
+export type DualSimulatorScenarioId =
+  | 'dual-good-squat'
+  | 'dual-lean-and-valgus'
+  | 'dual-shallow-and-tilt'
+  | 'dual-standing-idle';
+
+export interface DualSimulatorScenario {
+  id: DualSimulatorScenarioId;
+  name: string;
+  description: string;
+  expectedStatus: 'good' | 'needs-fix' | 'ready';
+}
+
+export interface DualPoseFrame {
+  front: NormalizedLandmark[];
+  side: NormalizedLandmark[];
 }

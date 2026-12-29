@@ -9,6 +9,7 @@ import { LandmarkSmoother } from './smoother';
 import {
   CameraView,
   CheckSeverity,
+  CheckSource,
   NormalizedLandmark,
   POSE_LANDMARKS,
   PostureAnalysis,
@@ -59,6 +60,8 @@ function zeroMetrics(visibilityScore = 0): PostureMetrics {
 
 export class SquatPostureAnalyzer {
   private readonly smoother: LandmarkSmoother;
+  private readonly frontSmoother: LandmarkSmoother;
+  private readonly sideSmoother: LandmarkSmoother;
 
   private phase: SquatPhase = 'standing';
   private repCount = 0;
@@ -73,11 +76,16 @@ export class SquatPostureAnalyzer {
   private reversalFrames = 0;
 
   constructor(options: SquatPostureAnalyzerOptions = {}) {
-    this.smoother = new LandmarkSmoother(options.smoothingAlpha ?? 0.45);
+    const alpha = options.smoothingAlpha ?? 0.45;
+    this.smoother = new LandmarkSmoother(alpha);
+    this.frontSmoother = new LandmarkSmoother(alpha);
+    this.sideSmoother = new LandmarkSmoother(alpha);
   }
 
   reset(): void {
     this.smoother.reset();
+    this.frontSmoother.reset();
+    this.sideSmoother.reset();
     this.phase = 'standing';
     this.repCount = 0;
     this.goodRepCount = 0;
@@ -169,6 +177,249 @@ export class SquatPostureAnalyzer {
       lastRepVerdict: this.lastRepVerdict,
       lastRepIssues: [...this.lastRepIssues],
     };
+  }
+
+  analyzeDual(
+    frontLandmarks: NormalizedLandmark[] | null,
+    sideLandmarks: NormalizedLandmark[] | null
+  ): PostureAnalysis {
+    let smoothedFront: NormalizedLandmark[] | null = null;
+    if (frontLandmarks && frontLandmarks.length >= 33) {
+      smoothedFront = this.frontSmoother.smooth(frontLandmarks);
+    } else {
+      this.frontSmoother.reset();
+    }
+
+    let smoothedSide: NormalizedLandmark[] | null = null;
+    if (sideLandmarks && sideLandmarks.length >= 33) {
+      smoothedSide = this.sideSmoother.smooth(sideLandmarks);
+    } else {
+      this.sideSmoother.reset();
+    }
+
+    // Case A — Neither camera has landmarks
+    if (!smoothedFront && !smoothedSide) {
+      this.prevKneeAngle = null;
+      return {
+        exercise: 'none',
+        exerciseLabel: 'No Person',
+        phase: 'standing',
+        view: 'dual',
+        status: 'no-person',
+        headline: 'No Person Detected',
+        primaryCue: 'Step into the camera view.',
+        checks: [],
+        metrics: zeroMetrics(0),
+        repCount: this.repCount,
+        goodRepCount: this.goodRepCount,
+        lastRepVerdict: this.lastRepVerdict,
+        lastRepIssues: [...this.lastRepIssues],
+        activeCameras: { front: false, side: false },
+      };
+    }
+
+    const frontFraming = smoothedFront
+      ? this.checkFraming(smoothedFront, 'front')
+      : null;
+
+    const sideView = smoothedSide ? this.resolveSideView(smoothedSide) : null;
+    const sideFraming =
+      smoothedSide && sideView
+        ? this.checkFraming(smoothedSide, sideView)
+        : null;
+
+    const frontOk = Boolean(frontFraming?.ok);
+    const sideOk = Boolean(sideFraming?.ok);
+
+    // Case B — Neither camera is properly framed
+    if (!frontOk && !sideOk) {
+      const visibilityScore =
+        frontFraming && sideFraming
+          ? (frontFraming.visibilityScore + sideFraming.visibilityScore) / 2
+          : (frontFraming?.visibilityScore ?? sideFraming?.visibilityScore ?? 0);
+
+      this.prevKneeAngle = null;
+      return {
+        exercise: 'none',
+        exerciseLabel: 'Adjust Framing',
+        phase: this.phase,
+        view: 'dual',
+        status: 'adjust-framing',
+        headline: 'Adjust Framing',
+        primaryCue:
+          'Step back so your full body (shoulders to ankles) is visible.',
+        checks: [],
+        metrics: zeroMetrics(visibilityScore),
+        repCount: this.repCount,
+        goodRepCount: this.goodRepCount,
+        lastRepVerdict: this.lastRepVerdict,
+        lastRepIssues: [...this.lastRepIssues],
+        activeCameras: { front: false, side: false },
+      };
+    }
+
+    // Case C — Only Side camera is framed (Front missing/unframed)
+    if (!frontOk && sideOk && smoothedSide && sideView && sideFraming) {
+      const metrics = this.computeMetrics(
+        smoothedSide,
+        sideView,
+        sideFraming.visibilityScore
+      );
+      this.updateStateMachine(metrics);
+
+      const checks = this.evaluateChecks(metrics, sideView, 'side');
+
+      if (this.phase !== 'standing') {
+        for (const check of checks) {
+          if (check.id !== 'squat-depth' && check.status === 'error') {
+            this.repIssues.add(check.message);
+          }
+        }
+      }
+
+      const { exercise, exerciseLabel, status, headline, primaryCue } =
+        this.summarizeStatus(checks);
+
+      this.prevKneeAngle = metrics.kneeAngleDeg;
+
+      return {
+        exercise,
+        exerciseLabel,
+        phase: this.phase,
+        view: sideView,
+        status,
+        headline,
+        primaryCue,
+        checks,
+        metrics,
+        repCount: this.repCount,
+        goodRepCount: this.goodRepCount,
+        lastRepVerdict: this.lastRepVerdict,
+        lastRepIssues: [...this.lastRepIssues],
+        activeCameras: { front: false, side: true },
+      };
+    }
+
+    // Case D — Only Front camera is framed (Side missing/unframed)
+    if (frontOk && !sideOk && smoothedFront && frontFraming) {
+      const metrics = this.computeMetrics(
+        smoothedFront,
+        'front',
+        frontFraming.visibilityScore
+      );
+      this.updateStateMachine(metrics);
+
+      const checks = this.evaluateChecks(metrics, 'front', 'front');
+
+      if (this.phase !== 'standing') {
+        for (const check of checks) {
+          if (check.id !== 'squat-depth' && check.status === 'error') {
+            this.repIssues.add(check.message);
+          }
+        }
+      }
+
+      const { exercise, exerciseLabel, status, headline, primaryCue } =
+        this.summarizeStatus(checks);
+
+      this.prevKneeAngle = metrics.kneeAngleDeg;
+
+      return {
+        exercise,
+        exerciseLabel,
+        phase: this.phase,
+        view: 'front',
+        status,
+        headline,
+        primaryCue,
+        checks,
+        metrics,
+        repCount: this.repCount,
+        goodRepCount: this.goodRepCount,
+        lastRepVerdict: this.lastRepVerdict,
+        lastRepIssues: [...this.lastRepIssues],
+        activeCameras: { front: true, side: false },
+      };
+    }
+
+    // Case E — BOTH Front and Side cameras are framed (True Dual-Camera Fusion)
+    const sideMetrics = this.computeMetrics(
+      smoothedSide!,
+      sideView!,
+      sideFraming!.visibilityScore
+    );
+    const frontMetrics = this.computeMetrics(
+      smoothedFront!,
+      'front',
+      frontFraming!.visibilityScore
+    );
+
+    const fusedMetrics: PostureMetrics = {
+      kneeAngleDeg: sideMetrics.kneeAngleDeg,
+      torsoLeanDeg: sideMetrics.torsoLeanDeg,
+      hipBelowKneeNorm: sideMetrics.hipBelowKneeNorm,
+      kneeWidthRatio: frontMetrics.kneeWidthRatio,
+      hipTiltDeg: frontMetrics.hipTiltDeg,
+      visibilityScore:
+        (frontFraming!.visibilityScore + sideFraming!.visibilityScore) / 2,
+    };
+
+    this.updateStateMachine(fusedMetrics);
+
+    const checks = this.evaluateChecks(fusedMetrics, 'dual');
+
+    if (this.phase !== 'standing') {
+      for (const check of checks) {
+        if (
+          check.id !== 'squat-depth' &&
+          (check.status === 'error' || check.status === 'warn')
+        ) {
+          this.repIssues.add(check.message);
+        }
+      }
+    }
+
+    const { exercise, exerciseLabel, status, headline, primaryCue } =
+      this.summarizeStatus(checks);
+
+    this.prevKneeAngle = fusedMetrics.kneeAngleDeg;
+
+    return {
+      exercise,
+      exerciseLabel,
+      phase: this.phase,
+      view: 'dual',
+      status,
+      headline,
+      primaryCue,
+      checks,
+      metrics: fusedMetrics,
+      repCount: this.repCount,
+      goodRepCount: this.goodRepCount,
+      lastRepVerdict: this.lastRepVerdict,
+      lastRepIssues: [...this.lastRepIssues],
+      activeCameras: { front: true, side: true },
+    };
+  }
+
+  private resolveSideView(
+    landmarks: NormalizedLandmark[]
+  ): 'side-left' | 'side-right' {
+    const detected = detectCameraView(landmarks);
+    if (detected === 'side-left' || detected === 'side-right') {
+      return detected;
+    }
+
+    let leftVis = 0;
+    for (const idx of LEFT_KEY_INDICES) {
+      leftVis += getVisibility(landmarks[idx]);
+    }
+    let rightVis = 0;
+    for (const idx of RIGHT_KEY_INDICES) {
+      rightVis += getVisibility(landmarks[idx]);
+    }
+
+    return leftVis > rightVis ? 'side-left' : 'side-right';
   }
 
   private checkFraming(
@@ -395,7 +646,8 @@ export class SquatPostureAnalyzer {
 
   private evaluateChecks(
     metrics: PostureMetrics,
-    view: CameraView
+    view: CameraView,
+    defaultSource?: CheckSource
   ): PostureCheck[] {
     const {
       kneeAngleDeg,
@@ -403,6 +655,12 @@ export class SquatPostureAnalyzer {
       kneeWidthRatio,
       hipTiltDeg,
     } = metrics;
+
+    const hasCoronalView = view === 'front' || view === 'dual';
+    const sagittalSource: CheckSource | undefined =
+      view === 'dual' ? 'side' : defaultSource;
+    const coronalSource: CheckSource | undefined =
+      view === 'dual' ? 'front' : defaultSource;
 
     // 1. Back / Torso Alignment
     let torsoStatus: CheckSeverity = 'ok';
@@ -427,6 +685,7 @@ export class SquatPostureAnalyzer {
         POSE_LANDMARKS.LEFT_HIP,
         POSE_LANDMARKS.RIGHT_HIP,
       ],
+      ...(sagittalSource ? { source: sagittalSource } : {}),
     };
 
     // 2. Squat Depth
@@ -489,15 +748,17 @@ export class SquatPostureAnalyzer {
         POSE_LANDMARKS.LEFT_KNEE,
         POSE_LANDMARKS.RIGHT_KNEE,
       ],
+      ...(sagittalSource ? { source: sagittalSource } : {}),
     };
 
     // 3. Knee Tracking
     let kneeStatus: CheckSeverity = 'ok';
     let kneeMessage = 'Knee tracking aligned';
-    let kneeValueLabel =
-      view === 'front' ? `${Math.round(kneeWidthRatio * 100)}%` : 'Side view';
+    let kneeValueLabel = hasCoronalView
+      ? `${Math.round(kneeWidthRatio * 100)}%`
+      : 'Side view';
 
-    if (view === 'front' && kneeAngleDeg < 150) {
+    if (hasCoronalView && kneeAngleDeg < 150) {
       if (kneeWidthRatio < 0.78) {
         kneeStatus = 'error';
         kneeMessage = 'Knees caving inward — push knees out over toes';
@@ -522,6 +783,7 @@ export class SquatPostureAnalyzer {
         POSE_LANDMARKS.LEFT_ANKLE,
         POSE_LANDMARKS.RIGHT_ANKLE,
       ],
+      ...(coronalSource ? { source: coronalSource } : {}),
     };
 
     // 4. Hip & Shoulder Level
@@ -529,7 +791,7 @@ export class SquatPostureAnalyzer {
     let symmetryMessage = 'Side view (symmetry best checked from front)';
     let symmetryValueLabel = 'Side view';
 
-    if (view === 'front') {
+    if (hasCoronalView) {
       symmetryValueLabel = `${hipTiltDeg.toFixed(1)}°`;
       if (hipTiltDeg > 7) {
         symmetryStatus = 'error';
@@ -555,6 +817,7 @@ export class SquatPostureAnalyzer {
         POSE_LANDMARKS.LEFT_HIP,
         POSE_LANDMARKS.RIGHT_HIP,
       ],
+      ...(coronalSource ? { source: coronalSource } : {}),
     };
 
     return [torsoCheck, depthCheck, kneeCheck, symmetryCheck];

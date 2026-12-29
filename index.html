@@ -46,6 +46,7 @@
           <div id="stage-frame" class="stage-frame">
             <canvas id="stage-canvas"></canvas>
             <video id="webcam-video" playsinline muted class="sr-only"></video>
+            <video id="webcam-video-side" playsinline muted class="sr-only"></video>
 
             <div id="stage-overlay" class="stage-overlay">
               <div class="overlay-card">
@@ -76,13 +77,65 @@
 
           <div class="controls-bar">
             <div class="controls-left">
-              <div id="controls-webcam" class="control-group">
+              <div id="layout-toggle" class="layout-toggle" role="group" aria-label="Camera layout">
+                <button
+                  id="layout-single"
+                  type="button"
+                  class="layout-tab is-active"
+                  data-layout="single"
+                  aria-pressed="true"
+                >
+                  1 Camera
+                </button>
+                <button
+                  id="layout-dual"
+                  type="button"
+                  class="layout-tab"
+                  data-layout="dual"
+                  aria-pressed="false"
+                >
+                  2 Cameras (Mac + iPhone)
+                </button>
+              </div>
+
+              <div id="controls-webcam" class="control-group control-group-wrap">
                 <button id="btn-camera-toggle" type="button" class="btn btn-primary">
                   Start Camera
                 </button>
-                <select id="camera-select" class="select-input" aria-label="Select camera">
-                  <option value="">Default Mac Camera</option>
-                </select>
+                <div class="camera-field">
+                  <label id="camera-select-label" for="camera-select" class="control-label">
+                    Camera
+                  </label>
+                  <select id="camera-select" class="select-input" aria-label="Select camera">
+                    <option value="">Default Mac Camera</option>
+                  </select>
+                </div>
+                <div id="side-camera-group" class="control-group" hidden>
+                  <label for="camera-side-select" class="control-label">Side (iPhone)</label>
+                  <select
+                    id="camera-side-select"
+                    class="select-input"
+                    aria-label="Select side camera"
+                  >
+                    <option value="">Connect iPhone (Continuity Camera)</option>
+                  </select>
+                  <button
+                    id="btn-swap-cameras"
+                    type="button"
+                    class="btn btn-ghost"
+                    title="Swap Front and Side cameras"
+                  >
+                    Swap
+                  </button>
+                  <button
+                    id="btn-refresh-cameras"
+                    type="button"
+                    class="btn btn-ghost"
+                    title="Refresh connected cameras"
+                  >
+                    Refresh
+                  </button>
+                </div>
               </div>
 
               <div id="controls-simulate" class="control-group" hidden>

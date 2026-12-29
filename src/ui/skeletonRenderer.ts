@@ -3,6 +3,7 @@ import {
   type CheckSeverity,
   type NormalizedLandmark,
   type PostureAnalysis,
+  type PostureCheck,
 } from '../core/types';
 
 export interface RenderPoseStageOptions {
@@ -11,6 +12,21 @@ export interface RenderPoseStageOptions {
   analysis: PostureAnalysis;
   mirrored: boolean;
   isSimulated: boolean;
+}
+
+export interface DualViewportFeed {
+  video?: HTMLVideoElement | null;
+  landmarks: NormalizedLandmark[] | null;
+  mirrored: boolean;
+  label: string;
+  isSimulated: boolean;
+  placeholderText?: string;
+}
+
+export interface RenderDualPoseStageOptions {
+  front: DualViewportFeed;
+  side: DualViewportFeed;
+  analysis: PostureAnalysis;
 }
 
 interface StageTransform {
@@ -244,9 +260,15 @@ function projectLandmark(
   };
 }
 
-function buildJointSeverityMap(analysis: PostureAnalysis): Map<number, CheckSeverity> {
+function buildJointSeverityMap(
+  analysis: PostureAnalysis,
+  checkFilter?: (check: PostureCheck) => boolean
+): Map<number, CheckSeverity> {
   const map = new Map<number, CheckSeverity>();
   for (const check of analysis.checks) {
+    if (checkFilter && !checkFilter(check)) {
+      continue;
+    }
     if (check.status === 'ok') {
       continue;
     }
@@ -258,6 +280,18 @@ function buildJointSeverityMap(analysis: PostureAnalysis): Map<number, CheckSeve
     }
   }
   return map;
+}
+
+function isFrontCheck(check: PostureCheck): boolean {
+  if (check.source === 'front') return true;
+  if (check.source === 'side') return false;
+  return check.id === 'knee-alignment' || check.id === 'hip-symmetry';
+}
+
+function isSideCheck(check: PostureCheck): boolean {
+  if (check.source === 'side') return true;
+  if (check.source === 'front') return false;
+  return check.id === 'torso-lean' || check.id === 'squat-depth';
 }
 
 function getSeverityColor(severity: CheckSeverity, baseColor: string): string {
@@ -373,53 +407,123 @@ function drawAnglePill(
   return { x: pillX, y: pillY, w: pillW, h: pillH };
 }
 
+function drawViewportCornerPill(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  active: boolean
+): void {
+  ctx.save();
+  ctx.font =
+    '600 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif';
+  const metrics = ctx.measureText(label);
+  const padX = 10;
+  const dotR = 3;
+  const gap = 6;
+  const pillW = Math.ceil(metrics.width + padX * 2 + dotR * 2 + gap);
+  const pillH = 24;
+  const x = 12;
+  const y = 12;
+
+  ctx.beginPath();
+  ctx.roundRect(x, y, pillW, pillH, 999);
+  ctx.fillStyle = 'rgba(15, 17, 20, 0.82)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(x + padX + dotR, y + pillH / 2, dotR, 0, Math.PI * 2);
+  ctx.fillStyle = active ? COLOR_GOOD : '#6b7280';
+  ctx.fill();
+
+  ctx.fillStyle = '#e5e7eb';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText(label, x + padX + dotR * 2 + gap, y + pillH / 2 + 0.5);
+  ctx.restore();
+}
+
+function drawViewportPlaceholder(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  text: string,
+  hasVideoFrame: boolean
+): void {
+  ctx.save();
+  ctx.font =
+    '500 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif';
+  const maxLineW = Math.max(140, Math.min(width - 48, 300));
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxLineW) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+
+  const lineHeight = 20;
+  const totalH = lines.length * lineHeight;
+
+  if (hasVideoFrame) {
+    const longestW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    const pillW = longestW + 28;
+    const pillH = totalH + 16;
+    const pillX = (width - pillW) / 2;
+    const pillY = height - pillH - 18;
+
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillY, pillW, pillH, 10);
+    ctx.fillStyle = 'rgba(15, 17, 20, 0.82)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#d1d5db';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, width / 2, pillY + 8 + lineHeight * (idx + 0.5));
+    });
+  } else {
+    const startY = height / 2 - totalH / 2 + lineHeight / 2;
+    ctx.fillStyle = '#9ca3af';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, width / 2, startY + idx * lineHeight);
+    });
+  }
+  ctx.restore();
+}
+
 function getCheckSeverity(analysis: PostureAnalysis, checkId: string): CheckSeverity {
   const found = analysis.checks.find((c) => c.id === checkId);
   return found ? found.status : 'ok';
 }
 
-export function renderPoseStage(
+function renderSkeletonAndCallouts(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  options: RenderPoseStageOptions
+  transform: StageTransform,
+  landmarks: NormalizedLandmark[],
+  analysis: PostureAnalysis,
+  mirrored: boolean,
+  hasVideoFrame: boolean,
+  jointSeverityMap: Map<number, CheckSeverity>,
+  options: { drawCallouts: boolean; dualSideMode: boolean }
 ): void {
-  if (width <= 0 || height <= 0) {
-    return;
-  }
-
-  ctx.clearRect(0, 0, width, height);
-
-  const { video, landmarks, analysis, mirrored, isSimulated } = options;
-  const hasVideoFrame =
-    !isSimulated &&
-    Boolean(video) &&
-    video!.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
-    video!.videoWidth > 0 &&
-    video!.videoHeight > 0;
-
-  let transform: StageTransform;
-
-  if (hasVideoFrame && video) {
-    transform = getCoverTransform(width, height, video.videoWidth, video.videoHeight);
-    ctx.save();
-    if (mirrored) {
-      ctx.translate(width, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(video, transform.offsetX, transform.offsetY, transform.drawW, transform.drawH);
-    ctx.restore();
-  } else {
-    transform = getSimulatorTransform(width, height);
-    drawStudioBackdrop(ctx, width, height, transform);
-  }
-
-  if (!landmarks || landmarks.length === 0) {
-    return;
-  }
-
   const projected = landmarks.map((lm) => projectLandmark(lm, transform, mirrored));
-  const jointSeverityMap = buildJointSeverityMap(analysis);
 
   const isSquatActive =
     analysis.status === 'good' ||
@@ -569,6 +673,10 @@ export function renderPoseStage(
     ctx.stroke();
   }
 
+  if (!options.drawCallouts) {
+    return;
+  }
+
   // Angle pill callouts: Knee & Torso
   const lKneeLm = landmarks[POSE_LANDMARKS.LEFT_KNEE];
   const rKneeLm = landmarks[POSE_LANDMARKS.RIGHT_KNEE];
@@ -590,10 +698,12 @@ export function renderPoseStage(
 
   let kneePillBox: { x: number; y: number; w: number; h: number } | null = null;
   if (chosenKneePt && Number.isFinite(analysis.metrics.kneeAngleDeg)) {
-    const kneeSev = worstSeverity(
-      getCheckSeverity(analysis, 'squat-depth'),
-      getCheckSeverity(analysis, 'knee-alignment')
-    );
+    const kneeSev = options.dualSideMode
+      ? getCheckSeverity(analysis, 'squat-depth')
+      : worstSeverity(
+          getCheckSeverity(analysis, 'squat-depth'),
+          getCheckSeverity(analysis, 'knee-alignment')
+        );
     const preferLeft = chosenKneePt.x > width * 0.55;
     kneePillBox = drawAnglePill(
       ctx,
@@ -667,4 +777,198 @@ export function renderPoseStage(
       preferLeft
     );
   }
+}
+
+function renderViewportBackdropAndFeed(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  feed: DualViewportFeed
+): { transform: StageTransform; hasVideoFrame: boolean } {
+  const { video, mirrored, isSimulated } = feed;
+  const hasVideoFrame =
+    !isSimulated &&
+    Boolean(video) &&
+    video!.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+    video!.videoWidth > 0 &&
+    video!.videoHeight > 0;
+
+  if (hasVideoFrame && video) {
+    const transform = getCoverTransform(width, height, video.videoWidth, video.videoHeight);
+    ctx.save();
+    if (mirrored) {
+      ctx.translate(width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, transform.offsetX, transform.offsetY, transform.drawW, transform.drawH);
+    ctx.restore();
+    return { transform, hasVideoFrame };
+  }
+
+  const transform = getSimulatorTransform(width, height);
+  drawStudioBackdrop(ctx, width, height, transform);
+  return { transform, hasVideoFrame: false };
+}
+
+export function renderPoseStage(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  options: RenderPoseStageOptions
+): void {
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+
+  ctx.clearRect(0, 0, width, height);
+
+  const { video, landmarks, analysis, mirrored, isSimulated } = options;
+  const hasVideoFrame =
+    !isSimulated &&
+    Boolean(video) &&
+    video!.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+    video!.videoWidth > 0 &&
+    video!.videoHeight > 0;
+
+  let transform: StageTransform;
+
+  if (hasVideoFrame && video) {
+    transform = getCoverTransform(width, height, video.videoWidth, video.videoHeight);
+    ctx.save();
+    if (mirrored) {
+      ctx.translate(width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, transform.offsetX, transform.offsetY, transform.drawW, transform.drawH);
+    ctx.restore();
+  } else {
+    transform = getSimulatorTransform(width, height);
+    drawStudioBackdrop(ctx, width, height, transform);
+  }
+
+  if (!landmarks || landmarks.length === 0) {
+    return;
+  }
+
+  const jointSeverityMap = buildJointSeverityMap(analysis);
+  renderSkeletonAndCallouts(
+    ctx,
+    width,
+    height,
+    transform,
+    landmarks,
+    analysis,
+    mirrored,
+    hasVideoFrame,
+    jointSeverityMap,
+    { drawCallouts: true, dualSideMode: false }
+  );
+}
+
+export function renderDualPoseStage(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  options: RenderDualPoseStageOptions
+): void {
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+
+  ctx.clearRect(0, 0, width, height);
+
+  const dividerWidth = 2;
+  const leftW = Math.max(1, Math.floor((width - dividerWidth) / 2));
+  const dividerX = leftW;
+  const rightX = leftW + dividerWidth;
+  const rightW = Math.max(1, width - rightX);
+
+  const { front, side, analysis } = options;
+
+  // Left viewport: Front camera / Front skeleton
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, leftW, height);
+  ctx.clip();
+
+  const frontStage = renderViewportBackdropAndFeed(ctx, leftW, height, front);
+  const frontHasLandmarks = Boolean(front.landmarks && front.landmarks.length > 0);
+  if (frontHasLandmarks && front.landmarks) {
+    const frontSeverityMap = buildJointSeverityMap(analysis, isFrontCheck);
+    renderSkeletonAndCallouts(
+      ctx,
+      leftW,
+      height,
+      frontStage.transform,
+      front.landmarks,
+      analysis,
+      front.mirrored,
+      frontStage.hasVideoFrame,
+      frontSeverityMap,
+      { drawCallouts: false, dualSideMode: false }
+    );
+  } else {
+    drawViewportPlaceholder(
+      ctx,
+      leftW,
+      height,
+      front.placeholderText ??
+        (frontStage.hasVideoFrame
+          ? 'Step into Front Camera view...'
+          : 'Waiting for Front Camera...'),
+      frontStage.hasVideoFrame
+    );
+  }
+  drawViewportCornerPill(
+    ctx,
+    front.label,
+    frontHasLandmarks || frontStage.hasVideoFrame
+  );
+  ctx.restore();
+
+  // Right viewport: Side camera / Side skeleton
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(rightX, 0, rightW, height);
+  ctx.clip();
+  ctx.translate(rightX, 0);
+
+  const sideStage = renderViewportBackdropAndFeed(ctx, rightW, height, side);
+  const sideHasLandmarks = Boolean(side.landmarks && side.landmarks.length > 0);
+  if (sideHasLandmarks && side.landmarks) {
+    const sideSeverityMap = buildJointSeverityMap(analysis, isSideCheck);
+    renderSkeletonAndCallouts(
+      ctx,
+      rightW,
+      height,
+      sideStage.transform,
+      side.landmarks,
+      analysis,
+      side.mirrored,
+      sideStage.hasVideoFrame,
+      sideSeverityMap,
+      { drawCallouts: true, dualSideMode: true }
+    );
+  } else {
+    drawViewportPlaceholder(
+      ctx,
+      rightW,
+      height,
+      side.placeholderText ??
+        (sideStage.hasVideoFrame
+          ? 'Step into Side Camera view...'
+          : 'Waiting for iPhone Side Camera...'),
+      sideStage.hasVideoFrame
+    );
+  }
+  drawViewportCornerPill(
+    ctx,
+    side.label,
+    sideHasLandmarks || sideStage.hasVideoFrame
+  );
+  ctx.restore();
+
+  // Subtle 2px center divider
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.fillRect(dividerX, 0, dividerWidth, height);
 }

@@ -1,7 +1,13 @@
-import { SIMULATOR_SCENARIOS, generateSimulatedPose } from './core/simulator';
+import {
+  DUAL_SIMULATOR_SCENARIOS,
+  SIMULATOR_SCENARIOS,
+  generateDualSimulatedPose,
+  generateSimulatedPose,
+} from './core/simulator';
 import { SquatPostureAnalyzer } from './core/squatAnalyzer';
 import type {
   CameraView,
+  DualSimulatorScenarioId,
   NormalizedLandmark,
   PostureAnalysis,
   PostureCheck,
@@ -9,18 +15,21 @@ import type {
   SimulatorScenarioId,
   SquatPhase,
 } from './core/types';
-import { renderPoseStage } from './ui/skeletonRenderer';
+import { renderDualPoseStage, renderPoseStage } from './ui/skeletonRenderer';
 import { LocalPoseDetector } from './vision/poseDetector';
 
 type InputMode = 'webcam' | 'simulate' | 'video';
+type CameraLayout = 'single' | 'dual';
 
 interface CheckRowRefs {
   item: HTMLLIElement;
   label: HTMLSpanElement;
+  sourcePill: HTMLSpanElement;
   value: HTMLSpanElement;
   message: HTMLParagraphElement;
   lastStatus: string;
   lastLabel: string;
+  lastSource: string;
   lastValue: string;
   lastMessage: string;
 }
@@ -71,6 +80,7 @@ const VIEW_LABELS: Record<CameraView, string> = {
   front: 'Front View',
   'side-left': 'Left Side',
   'side-right': 'Right Side',
+  dual: 'Dual (Front + Side)',
 };
 
 const VERDICT_TAGS: Record<PostureStatus, string> = {
@@ -80,6 +90,9 @@ const VERDICT_TAGS: Record<PostureStatus, string> = {
   ready: 'READY',
   'no-person': 'READY',
 };
+
+const IPHONE_CAMERA_PATTERN = /iphone|continuity/i;
+const MAC_CAMERA_PATTERN = /facetime|macbook|built-in|studio display/i;
 
 function getEl<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -95,9 +108,16 @@ const modeTabs: Record<InputMode, HTMLButtonElement> = {
   video: getEl<HTMLButtonElement>('mode-video'),
 };
 
+const layoutToggle = getEl<HTMLDivElement>('layout-toggle');
+const layoutTabs: Record<CameraLayout, HTMLButtonElement> = {
+  single: getEl<HTMLButtonElement>('layout-single'),
+  dual: getEl<HTMLButtonElement>('layout-dual'),
+};
+
 const stageFrame = getEl<HTMLDivElement>('stage-frame');
 const stageCanvas = getEl<HTMLCanvasElement>('stage-canvas');
 const videoEl = getEl<HTMLVideoElement>('webcam-video');
+const videoSideEl = getEl<HTMLVideoElement>('webcam-video-side');
 const stageOverlay = getEl<HTMLDivElement>('stage-overlay');
 const overlayEyebrow = getEl<HTMLParagraphElement>('overlay-eyebrow');
 const overlayTitle = getEl<HTMLHeadingElement>('overlay-title');
@@ -111,7 +131,12 @@ const controlsSimulate = getEl<HTMLDivElement>('controls-simulate');
 const controlsVideo = getEl<HTMLDivElement>('controls-video');
 
 const btnCameraToggle = getEl<HTMLButtonElement>('btn-camera-toggle');
+const cameraSelectLabel = getEl<HTMLLabelElement>('camera-select-label');
 const cameraSelect = getEl<HTMLSelectElement>('camera-select');
+const sideCameraGroup = getEl<HTMLDivElement>('side-camera-group');
+const cameraSideSelect = getEl<HTMLSelectElement>('camera-side-select');
+const btnSwapCameras = getEl<HTMLButtonElement>('btn-swap-cameras');
+const btnRefreshCameras = getEl<HTMLButtonElement>('btn-refresh-cameras');
 const scenarioSelect = getEl<HTMLSelectElement>('scenario-select');
 const videoUpload = getEl<HTMLInputElement>('video-upload');
 const videoFilename = getEl<HTMLSpanElement>('video-filename');
@@ -137,10 +162,21 @@ if (!ctx) {
 
 const analyzer = new SquatPostureAnalyzer();
 const detector = new LocalPoseDetector();
+let sideDetector: LocalPoseDetector | null = null;
+
+function getSideDetector(): LocalPoseDetector {
+  if (!sideDetector) {
+    sideDetector = new LocalPoseDetector();
+  }
+  return sideDetector;
+}
 
 let currentMode: InputMode = 'webcam';
+let cameraLayout: CameraLayout = 'single';
 let hasBootstrapped = false;
 let currentScenario: SimulatorScenarioId = SIMULATOR_SCENARIOS[0]?.id ?? 'good-squat';
+let currentDualScenario: DualSimulatorScenarioId =
+  DUAL_SIMULATOR_SCENARIOS[0]?.id ?? 'dual-good-squat';
 let mirrorByMode: Record<InputMode, boolean> = {
   webcam: true,
   simulate: false,
@@ -148,6 +184,10 @@ let mirrorByMode: Record<InputMode, boolean> = {
 };
 
 let mediaStream: MediaStream | null = null;
+let sideMediaStream: MediaStream | null = null;
+let sideCameraMessage = 'Waiting for iPhone Side Camera...';
+let hasMultipleCameras = false;
+let userSelectedCameras = false;
 let videoObjectUrl: string | null = null;
 let videoLoaded = false;
 let cameraActive = false;
@@ -176,8 +216,24 @@ function isValidScenario(id: string | null): id is SimulatorScenarioId {
   return Boolean(id && SIMULATOR_SCENARIOS.some((s) => s.id === id));
 }
 
+function isValidDualScenario(id: string | null): id is DualSimulatorScenarioId {
+  return Boolean(id && DUAL_SIMULATOR_SCENARIOS.some((s) => s.id === id));
+}
+
 function populateScenarioSelect(): void {
   scenarioSelect.innerHTML = '';
+  if (cameraLayout === 'dual') {
+    for (const scenario of DUAL_SIMULATOR_SCENARIOS) {
+      const opt = document.createElement('option');
+      opt.value = scenario.id;
+      opt.textContent = scenario.name;
+      opt.title = scenario.description;
+      scenarioSelect.appendChild(opt);
+    }
+    scenarioSelect.value = currentDualScenario;
+    return;
+  }
+
   for (const scenario of SIMULATOR_SCENARIOS) {
     const opt = document.createElement('option');
     opt.value = scenario.id;
@@ -206,6 +262,27 @@ function syncCanvasSize(): void {
   ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
+function applySourcePill(
+  pill: HTMLSpanElement,
+  source: PostureCheck['source']
+): string {
+  const sourceKey = source === 'front' || source === 'side' ? source : '';
+  if (sourceKey === 'front') {
+    pill.textContent = 'Front';
+    pill.dataset.source = 'front';
+    pill.hidden = false;
+  } else if (sourceKey === 'side') {
+    pill.textContent = 'Side';
+    pill.dataset.source = 'side';
+    pill.hidden = false;
+  } else {
+    pill.textContent = '';
+    delete pill.dataset.source;
+    pill.hidden = true;
+  }
+  return sourceKey;
+}
+
 function createCheckRow(check: PostureCheck): CheckRowRefs {
   const item = document.createElement('li');
   item.className = 'check-item';
@@ -226,12 +303,17 @@ function createCheckRow(check: PostureCheck): CheckRowRefs {
   label.className = 'check-label';
   label.textContent = check.label;
 
+  const sourcePill = document.createElement('span');
+  sourcePill.className = 'check-source-pill';
+  const lastSource = applySourcePill(sourcePill, check.source);
+
   const value = document.createElement('span');
   value.className = 'check-value';
   value.textContent = check.valueLabel;
 
   nameWrap.appendChild(dot);
   nameWrap.appendChild(label);
+  nameWrap.appendChild(sourcePill);
   top.appendChild(nameWrap);
   top.appendChild(value);
 
@@ -246,10 +328,12 @@ function createCheckRow(check: PostureCheck): CheckRowRefs {
   return {
     item,
     label,
+    sourcePill,
     value,
     message,
     lastStatus: check.status,
     lastLabel: check.label,
+    lastSource,
     lastValue: check.valueLabel,
     lastMessage: check.message,
   };
@@ -287,6 +371,11 @@ function renderChecks(checks: ReadonlyArray<PostureCheck>): void {
     if (existing.lastLabel !== check.label) {
       existing.label.textContent = check.label;
       existing.lastLabel = check.label;
+    }
+    const nextSourceKey =
+      check.source === 'front' || check.source === 'side' ? check.source : '';
+    if (existing.lastSource !== nextSourceKey) {
+      existing.lastSource = applySourcePill(existing.sourcePill, check.source);
     }
     if (existing.lastValue !== check.valueLabel) {
       existing.value.textContent = check.valueLabel;
@@ -398,15 +487,55 @@ function hideOverlay(): void {
   stageOverlay.hidden = true;
 }
 
+function showWebcamReadyOverlay(): void {
+  if (cameraLayout === 'dual') {
+    showOverlay({
+      eyebrow: 'DUAL-CAMERA VISION',
+      title: 'Mac Front + iPhone Side Squat Form',
+      message:
+        'Uses your Mac camera for knee tracking and your iPhone Continuity Camera for side depth & torso lean. Video stays 100% local.',
+      isError: false,
+      showCameraButton: true,
+      showVideoButton: false,
+    });
+  } else {
+    showOverlay({
+      eyebrow: 'ON-DEVICE VISION',
+      title: 'Ready to check your squat form',
+      message:
+        'Video stays on your Mac. Start your camera or launch the live simulator to test posture detection immediately.',
+      isError: false,
+      showCameraButton: true,
+      showVideoButton: false,
+    });
+  }
+}
+
 function updateControlsVisibility(): void {
   for (const mode of ['webcam', 'simulate', 'video'] as const) {
     modeTabs[mode].classList.toggle('is-active', currentMode === mode);
     modeTabs[mode].setAttribute('aria-pressed', String(currentMode === mode));
   }
 
+  layoutToggle.hidden = currentMode === 'video';
+  for (const layout of ['single', 'dual'] as const) {
+    layoutTabs[layout].classList.toggle('is-active', cameraLayout === layout);
+    layoutTabs[layout].setAttribute('aria-pressed', String(cameraLayout === layout));
+  }
+
   controlsWebcam.hidden = currentMode !== 'webcam';
   controlsSimulate.hidden = currentMode !== 'simulate';
   controlsVideo.hidden = currentMode !== 'video';
+
+  const isDual = cameraLayout === 'dual';
+  cameraSelectLabel.textContent = isDual ? 'Front' : 'Camera';
+  cameraSelect.setAttribute(
+    'aria-label',
+    isDual ? 'Select front camera' : 'Select camera'
+  );
+  sideCameraGroup.hidden = !isDual;
+
+  btnOverlayCamera.textContent = isDual ? 'Start Dual Cameras' : 'Start Mac Camera';
 
   if (currentMode === 'webcam') {
     btnCameraToggle.textContent = cameraStarting
@@ -416,9 +545,24 @@ function updateControlsVisibility(): void {
         : 'Start Camera';
     btnCameraToggle.classList.toggle('is-stop', cameraActive);
     btnCameraToggle.disabled = cameraStarting;
+    btnSwapCameras.disabled =
+      cameraStarting || !hasMultipleCameras || !cameraSideSelect.value;
+    btnRefreshCameras.disabled = cameraStarting;
   }
 
   updateMirrorButton();
+}
+
+function stopSideStream(message = 'Waiting for iPhone Side Camera...'): void {
+  if (sideMediaStream) {
+    for (const track of sideMediaStream.getTracks()) {
+      track.stop();
+    }
+    sideMediaStream = null;
+  }
+  videoSideEl.pause();
+  videoSideEl.srcObject = null;
+  sideCameraMessage = message;
 }
 
 function stopMediaPlayback(): void {
@@ -428,6 +572,7 @@ function stopMediaPlayback(): void {
     }
     mediaStream = null;
   }
+  stopSideStream();
 
   videoEl.pause();
   videoEl.srcObject = null;
@@ -450,33 +595,112 @@ async function refreshCameraList(): Promise<void> {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
     const videoInputs = devices.filter((d) => d.kind === 'videoinput');
-    const previousValue = cameraSelect.value;
+    const previousFront = cameraSelect.value;
+    const previousSide = cameraSideSelect.value;
 
     cameraSelect.innerHTML = '';
+    cameraSideSelect.innerHTML = '';
+
     if (videoInputs.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'No camera detected';
-      cameraSelect.appendChild(opt);
+      hasMultipleCameras = false;
+      const optFront = document.createElement('option');
+      optFront.value = '';
+      optFront.textContent = 'No camera detected';
+      cameraSelect.appendChild(optFront);
+
+      const optSide = document.createElement('option');
+      optSide.value = '';
+      optSide.textContent = 'No camera detected';
+      cameraSideSelect.appendChild(optSide);
+      return;
+    }
+
+    const macCam = videoInputs.find((d) => MAC_CAMERA_PATTERN.test(d.label));
+    const iphoneCam = videoInputs.find((d) => IPHONE_CAMERA_PATTERN.test(d.label));
+
+    videoInputs.forEach((device, idx) => {
+      const label = device.label || `Mac Camera ${idx + 1}`;
+      const optFront = document.createElement('option');
+      optFront.value = device.deviceId;
+      optFront.textContent = label;
+      cameraSelect.appendChild(optFront);
+    });
+
+    const activeFrontId = mediaStream?.getVideoTracks()[0]?.getSettings().deviceId;
+    let chosenFront = '';
+
+    if (activeFrontId && videoInputs.some((d) => d.deviceId === activeFrontId)) {
+      chosenFront = activeFrontId;
+    } else if (
+      userSelectedCameras &&
+      previousFront &&
+      videoInputs.some((d) => d.deviceId === previousFront)
+    ) {
+      chosenFront = previousFront;
+    } else if (cameraLayout === 'dual') {
+      if (macCam) {
+        chosenFront = macCam.deviceId;
+      } else {
+        const nonIphone = videoInputs.find((d) => d.deviceId !== iphoneCam?.deviceId);
+        chosenFront = nonIphone?.deviceId ?? videoInputs[0].deviceId;
+      }
+    } else if (
+      previousFront &&
+      videoInputs.some((d) => d.deviceId === previousFront)
+    ) {
+      chosenFront = previousFront;
+    } else if (macCam) {
+      chosenFront = macCam.deviceId;
+    } else {
+      chosenFront = videoInputs[0].deviceId;
+    }
+
+    cameraSelect.value = chosenFront;
+
+    const distinctInputs = videoInputs.filter((d) => d.deviceId !== '');
+    hasMultipleCameras = videoInputs.length >= 2 && distinctInputs.length !== 1;
+
+    if (!hasMultipleCameras) {
+      const optSide = document.createElement('option');
+      optSide.value = '';
+      optSide.textContent = 'Connect iPhone (Continuity Camera)';
+      cameraSideSelect.appendChild(optSide);
+      cameraSideSelect.value = '';
       return;
     }
 
     videoInputs.forEach((device, idx) => {
-      const opt = document.createElement('option');
-      opt.value = device.deviceId;
-      opt.textContent = device.label || `Mac Camera ${idx + 1}`;
-      cameraSelect.appendChild(opt);
+      const label = device.label || `Camera ${idx + 1}`;
+      const optSide = document.createElement('option');
+      optSide.value = device.deviceId;
+      optSide.textContent = label;
+      cameraSideSelect.appendChild(optSide);
     });
 
-    if (previousValue && videoInputs.some((d) => d.deviceId === previousValue)) {
-      cameraSelect.value = previousValue;
-    } else if (mediaStream) {
-      const activeTrack = mediaStream.getVideoTracks()[0];
-      const activeId = activeTrack?.getSettings().deviceId;
-      if (activeId && videoInputs.some((d) => d.deviceId === activeId)) {
-        cameraSelect.value = activeId;
-      }
+    const activeSideId = sideMediaStream?.getVideoTracks()[0]?.getSettings().deviceId;
+    let chosenSide = '';
+
+    if (
+      activeSideId &&
+      activeSideId !== chosenFront &&
+      videoInputs.some((d) => d.deviceId === activeSideId)
+    ) {
+      chosenSide = activeSideId;
+    } else if (
+      userSelectedCameras &&
+      previousSide &&
+      previousSide !== chosenFront &&
+      videoInputs.some((d) => d.deviceId === previousSide)
+    ) {
+      chosenSide = previousSide;
+    } else if (iphoneCam && iphoneCam.deviceId !== chosenFront) {
+      chosenSide = iphoneCam.deviceId;
+    } else {
+      const fallbackSide = videoInputs.find((d) => d.deviceId !== chosenFront);
+      chosenSide = fallbackSide?.deviceId ?? videoInputs[1]?.deviceId ?? '';
     }
+
+    cameraSideSelect.value = chosenSide;
   } catch {
     // Ignore enumerateDevices errors when permission isn't granted yet
   }
@@ -495,6 +719,52 @@ function formatCameraError(err: unknown): string {
     }
   }
   return 'Could not access the camera in this browser environment. You can still test all posture checks in the Live Simulator.';
+}
+
+async function openSideCameraStream(sideDeviceId: string): Promise<void> {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        deviceId: { exact: sideDeviceId },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    });
+
+    if (currentMode !== 'webcam' || cameraLayout !== 'dual') {
+      for (const t of stream.getTracks()) t.stop();
+      return;
+    }
+
+    stopSideStream();
+    sideMediaStream = stream;
+    videoSideEl.srcObject = stream;
+    videoSideEl.loop = false;
+
+    const sideTrack = stream.getVideoTracks()[0];
+    if (sideTrack) {
+      sideTrack.addEventListener('ended', () => {
+        if (sideMediaStream === stream) {
+          stopSideStream(
+            'iPhone Side Camera disconnected — reconnect and click Refresh'
+          );
+          updateControlsVisibility();
+        }
+      });
+    }
+
+    await videoSideEl.play();
+    await getSideDetector().init();
+
+    if (currentMode !== 'webcam' || cameraLayout !== 'dual') {
+      stopSideStream();
+    }
+  } catch {
+    stopSideStream(
+      'Unable to open Side Camera — unlock iPhone (Continuity Camera) and click Refresh'
+    );
+  }
 }
 
 async function startWebcam(): Promise<void> {
@@ -519,7 +789,10 @@ async function startWebcam(): Promise<void> {
 
   showOverlay({
     eyebrow: 'INITIALIZING',
-    title: 'Starting local camera & pose model…',
+    title:
+      cameraLayout === 'dual'
+        ? 'Starting dual cameras & pose models…'
+        : 'Starting local camera & pose model…',
     message: 'Loading MediaPipe WASM & pose landmarker locally from your device.',
     isError: false,
     showCameraButton: false,
@@ -527,10 +800,12 @@ async function startWebcam(): Promise<void> {
   });
 
   try {
-    const selectedId = cameraSelect.value;
-    const videoConstraints: MediaTrackConstraints = selectedId
+    await refreshCameraList();
+
+    const selectedFrontId = cameraSelect.value;
+    const videoConstraints: MediaTrackConstraints = selectedFrontId
       ? {
-          deviceId: { exact: selectedId },
+          deviceId: { exact: selectedFrontId },
           width: { ideal: 1280 },
           height: { ideal: 720 },
         }
@@ -564,12 +839,30 @@ async function startWebcam(): Promise<void> {
       return;
     }
 
+    await refreshCameraList();
+
+    if (cameraLayout === 'dual') {
+      const activeFrontId = mediaStream.getVideoTracks()[0]?.getSettings().deviceId;
+      const sideId = cameraSideSelect.value;
+      if (hasMultipleCameras && sideId && sideId !== activeFrontId) {
+        await openSideCameraStream(sideId);
+      } else {
+        stopSideStream(
+          'Connect iPhone (Continuity Camera) and click Refresh to add Side View'
+        );
+      }
+    }
+
+    if (currentMode !== 'webcam') {
+      stopMediaPlayback();
+      return;
+    }
+
     cameraActive = true;
     cameraStarting = false;
     analyzer.reset();
     hideOverlay();
     updateControlsVisibility();
-    await refreshCameraList();
   } catch (err) {
     stopMediaPlayback();
     cameraStarting = false;
@@ -589,15 +882,7 @@ function stopWebcam(): void {
   stopMediaPlayback();
   analyzer.reset();
   updateControlsVisibility();
-  showOverlay({
-    eyebrow: 'ON-DEVICE VISION',
-    title: 'Ready to check your squat form',
-    message:
-      'Video stays on your Mac. Start your camera or launch the live simulator to test posture detection immediately.',
-    isError: false,
-    showCameraButton: true,
-    showVideoButton: false,
-  });
+  showWebcamReadyOverlay();
 }
 
 async function handleVideoFileSelected(file: File): Promise<void> {
@@ -663,6 +948,38 @@ async function handleVideoFileSelected(file: File): Promise<void> {
   }
 }
 
+function setLayout(layout: CameraLayout): void {
+  if (hasBootstrapped && cameraLayout === layout) {
+    return;
+  }
+
+  const wasCameraActive = cameraActive;
+  cameraLayout = layout;
+  analyzer.reset();
+
+  if (currentMode === 'simulate') {
+    populateScenarioSelect();
+    simStartMs = performance.now();
+    updateControlsVisibility();
+    return;
+  }
+
+  if (currentMode === 'webcam') {
+    if (wasCameraActive) {
+      void startWebcam();
+    } else {
+      void refreshCameraList().then(() => {
+        updateControlsVisibility();
+      });
+      updateControlsVisibility();
+      showWebcamReadyOverlay();
+    }
+    return;
+  }
+
+  updateControlsVisibility();
+}
+
 function setMode(mode: InputMode): void {
   if (hasBootstrapped && currentMode === mode) {
     return;
@@ -671,21 +988,16 @@ function setMode(mode: InputMode): void {
   stopMediaPlayback();
   currentMode = mode;
   analyzer.reset();
+  if (mode === 'simulate') {
+    populateScenarioSelect();
+  }
   updateControlsVisibility();
 
   if (mode === 'simulate') {
     simStartMs = performance.now();
     hideOverlay();
   } else if (mode === 'webcam') {
-    showOverlay({
-      eyebrow: 'ON-DEVICE VISION',
-      title: 'Ready to check your squat form',
-      message:
-        'Video stays on your Mac. Start your camera or launch the live simulator to test posture detection immediately.',
-      isError: false,
-      showCameraButton: true,
-      showVideoButton: false,
-    });
+    showWebcamReadyOverlay();
   } else {
     videoFilename.textContent = 'No clip selected';
     showOverlay({
@@ -701,11 +1013,63 @@ function setMode(mode: InputMode): void {
 }
 
 function renderFrame(nowMs: number): void {
+  const isSimulated = currentMode === 'simulate';
+  const useDualStage = cameraLayout === 'dual' && currentMode !== 'video';
+
+  if (useDualStage) {
+    let frontLm: NormalizedLandmark[] | null = null;
+    let sideLm: NormalizedLandmark[] | null = null;
+
+    if (isSimulated) {
+      const elapsedSec = Math.max(0, (nowMs - simStartMs) / 1000);
+      const frame = generateDualSimulatedPose(currentDualScenario, elapsedSec);
+      frontLm = frame.front;
+      sideLm = frame.side;
+    } else if (cameraActive) {
+      if (detector.isReady()) {
+        frontLm = detector.detect(videoEl, nowMs);
+      }
+      if (sideMediaStream && sideDetector?.isReady()) {
+        sideLm = sideDetector.detect(videoSideEl, nowMs);
+      }
+    }
+
+    const analysis = analyzer.analyzeDual(frontLm, sideLm);
+
+    renderDualPoseStage(ctx!, stageWidth, stageHeight, {
+      front: {
+        video: cameraActive ? videoEl : null,
+        landmarks: frontLm,
+        mirrored: mirrorByMode[currentMode],
+        label: isSimulated ? 'FRONT · SIM' : 'FRONT · MAC',
+        isSimulated,
+        placeholderText: cameraActive
+          ? 'Step into Front Camera view...'
+          : 'Waiting for Mac Front Camera...',
+      },
+      side: {
+        video: cameraActive && sideMediaStream ? videoSideEl : null,
+        landmarks: sideLm,
+        mirrored: isSimulated ? mirrorByMode.simulate : false,
+        label: isSimulated ? 'SIDE · SIM' : 'SIDE · IPHONE',
+        isSimulated,
+        placeholderText:
+          cameraActive && sideMediaStream
+            ? 'Step into iPhone Side Camera view...'
+            : sideCameraMessage,
+      },
+      analysis,
+    });
+
+    updatePanel(analysis);
+    rafId = requestAnimationFrame(renderFrame);
+    return;
+  }
+
   let landmarks: NormalizedLandmark[] | null = null;
   let activeVideo: HTMLVideoElement | null = null;
-  const isSimulated = currentMode === 'simulate';
 
-  if (currentMode === 'simulate') {
+  if (isSimulated) {
     const elapsedSec = Math.max(0, (nowMs - simStartMs) / 1000);
     landmarks = generateSimulatedPose(currentScenario, elapsedSec);
   } else if (
@@ -737,6 +1101,9 @@ function wireEvents(): void {
   modeTabs.simulate.addEventListener('click', () => setMode('simulate'));
   modeTabs.video.addEventListener('click', () => setMode('video'));
 
+  layoutTabs.single.addEventListener('click', () => setLayout('single'));
+  layoutTabs.dual.addEventListener('click', () => setLayout('dual'));
+
   btnOverlayCamera.addEventListener('click', () => {
     void startWebcam();
   });
@@ -754,14 +1121,98 @@ function wireEvents(): void {
   });
 
   cameraSelect.addEventListener('change', () => {
+    userSelectedCameras = true;
+    if (
+      cameraLayout === 'dual' &&
+      hasMultipleCameras &&
+      cameraSelect.value === cameraSideSelect.value
+    ) {
+      const other = Array.from(cameraSideSelect.options).find(
+        (opt) => opt.value && opt.value !== cameraSelect.value
+      );
+      if (other) {
+        cameraSideSelect.value = other.value;
+      }
+    }
     if (currentMode === 'webcam' && cameraActive) {
       void startWebcam();
     }
   });
 
+  cameraSideSelect.addEventListener('change', () => {
+    userSelectedCameras = true;
+    if (
+      cameraLayout === 'dual' &&
+      hasMultipleCameras &&
+      cameraSideSelect.value === cameraSelect.value
+    ) {
+      const other = Array.from(cameraSelect.options).find(
+        (opt) => opt.value && opt.value !== cameraSideSelect.value
+      );
+      if (other) {
+        cameraSelect.value = other.value;
+      }
+    }
+    updateControlsVisibility();
+    if (currentMode === 'webcam' && cameraActive) {
+      void startWebcam();
+    }
+  });
+
+  btnSwapCameras.addEventListener('click', () => {
+    if (!hasMultipleCameras || !cameraSideSelect.value) {
+      return;
+    }
+    const frontId = cameraSelect.value;
+    const sideId = cameraSideSelect.value;
+    if (frontId === sideId) {
+      return;
+    }
+    cameraSelect.value = sideId;
+    cameraSideSelect.value = frontId;
+    userSelectedCameras = true;
+    updateControlsVisibility();
+
+    if (currentMode === 'webcam' && cameraActive) {
+      void startWebcam();
+    }
+  });
+
+  btnRefreshCameras.addEventListener('click', () => {
+    void (async () => {
+      await refreshCameraList();
+      updateControlsVisibility();
+      if (
+        currentMode === 'webcam' &&
+        cameraLayout === 'dual' &&
+        cameraActive &&
+        !sideMediaStream &&
+        hasMultipleCameras &&
+        cameraSideSelect.value &&
+        cameraSideSelect.value !== mediaStream?.getVideoTracks()[0]?.getSettings().deviceId
+      ) {
+        await openSideCameraStream(cameraSideSelect.value);
+        updateControlsVisibility();
+      }
+    })();
+  });
+
+  const handleDeviceChange = () => {
+    void refreshCameraList().then(() => {
+      updateControlsVisibility();
+    });
+  };
+  navigator.mediaDevices?.addEventListener('devicechange', handleDeviceChange);
+
   scenarioSelect.addEventListener('change', () => {
     const next = scenarioSelect.value;
-    if (isValidScenario(next)) {
+    if (cameraLayout === 'dual') {
+      if (isValidDualScenario(next)) {
+        currentDualScenario = next;
+        analyzer.reset();
+        simStartMs = performance.now();
+      }
+    } else if (isValidScenario(next)) {
       currentScenario = next;
       analyzer.reset();
       simStartMs = performance.now();
@@ -799,21 +1250,33 @@ function wireEvents(): void {
   window.addEventListener('resize', syncCanvasSize);
 
   window.addEventListener('pagehide', () => {
+    navigator.mediaDevices?.removeEventListener('devicechange', handleDeviceChange);
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
     }
     stopMediaPlayback();
     detector.dispose();
+    sideDetector?.dispose();
   });
 }
 
 function bootstrap(): void {
   const params = new URLSearchParams(window.location.search);
   const modeParam = params.get('mode');
+  const layoutParam = params.get('layout');
   const scenarioParam = params.get('scenario');
 
-  if (isValidScenario(scenarioParam)) {
+  if (layoutParam === 'dual' || layoutParam === 'single') {
+    cameraLayout = layoutParam;
+  }
+
+  if (isValidDualScenario(scenarioParam)) {
+    currentDualScenario = scenarioParam;
+    if (layoutParam !== 'single') {
+      cameraLayout = 'dual';
+    }
+  } else if (isValidScenario(scenarioParam)) {
     currentScenario = scenarioParam;
   }
 
@@ -828,7 +1291,9 @@ function bootstrap(): void {
   }
   hasBootstrapped = true;
 
-  void refreshCameraList();
+  void refreshCameraList().then(() => {
+    updateControlsVisibility();
+  });
   rafId = requestAnimationFrame(renderFrame);
 }
 

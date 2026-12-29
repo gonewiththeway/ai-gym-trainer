@@ -1,5 +1,8 @@
 import { lerp } from './geometry';
 import {
+  DualPoseFrame,
+  DualSimulatorScenario,
+  DualSimulatorScenarioId,
   NormalizedLandmark,
   POSE_LANDMARKS,
   SimulatorScenario,
@@ -47,6 +50,36 @@ export const SIMULATOR_SCENARIOS: SimulatorScenario[] = [
     name: 'Standing / Ready',
     description: 'Upright starting posture before beginning a rep.',
     view: 'front',
+    expectedStatus: 'ready',
+  },
+];
+
+export const DUAL_SIMULATOR_SCENARIOS: DualSimulatorScenario[] = [
+  {
+    id: 'dual-good-squat',
+    name: 'Dual: Good Squat',
+    description:
+      'Front and side views synchronized on a balanced parallel squat.',
+    expectedStatus: 'good',
+  },
+  {
+    id: 'dual-lean-and-valgus',
+    name: 'Dual: Forward Lean + Knee Valgus',
+    description:
+      'Side view shows excessive forward lean while front view shows knees caving inward.',
+    expectedStatus: 'needs-fix',
+  },
+  {
+    id: 'dual-shallow-and-tilt',
+    name: 'Dual: Shallow Depth + Uneven Hips',
+    description:
+      'Side view shows shallow squat depth while front view shows lateral hip and shoulder tilt.',
+    expectedStatus: 'needs-fix',
+  },
+  {
+    id: 'dual-standing-idle',
+    name: 'Dual: Standing / Idle',
+    description: 'Both front and side views standing upright ready to squat.',
     expectedStatus: 'ready',
   },
 ];
@@ -334,8 +367,15 @@ function generateSideRightPose(
   return pose;
 }
 
+type FrontPoseVariant =
+  | 'knee-valgus'
+  | 'uneven-hips'
+  | 'standing-idle'
+  | 'good-squat-front'
+  | 'shallow-uneven-front';
+
 function generateFrontPose(
-  scenarioId: 'knee-valgus' | 'uneven-hips' | 'standing-idle',
+  scenarioId: FrontPoseVariant,
   s: number,
   timeSec: number
 ): NormalizedLandmark[] {
@@ -343,10 +383,13 @@ function generateFrontPose(
   const cx = 0.5;
 
   const isValgus = scenarioId === 'knee-valgus';
-  const isUneven = scenarioId === 'uneven-hips';
+  const isUneven =
+    scenarioId === 'uneven-hips' || scenarioId === 'shallow-uneven-front';
   const isIdle = scenarioId === 'standing-idle';
+  const isShallow = scenarioId === 'shallow-uneven-front';
 
   const activeS = isIdle ? 0 : s;
+  const depthS = isShallow ? activeS * 0.35 : activeS;
   const breathOffset = isIdle ? 0.002 * Math.sin(timeSec * 2.0) : 0;
 
   const ankleY = 0.87;
@@ -359,8 +402,8 @@ function generateFrontPose(
     ? lerp(ankleHalfW, ankleHalfW * 0.58, activeS)
     : ankleHalfW;
 
-  const hipBaseY = lerp(0.46, 0.675, activeS);
-  const torsoHeight = lerp(0.26, 0.24, activeS);
+  const hipBaseY = lerp(0.46, 0.675, depthS);
+  const torsoHeight = lerp(0.26, 0.24, depthS);
   const shoulderBaseY = hipBaseY - torsoHeight + breathOffset;
 
   const tiltDeg = isUneven ? 11 * activeS : 0;
@@ -368,9 +411,9 @@ function generateFrontPose(
   const hipTiltDy = Math.tan(tiltRad) * hipHalfW;
   const shoulderTiltDy = Math.tan(tiltRad) * shoulderHalfW;
 
-  const shoulderZ = -0.1 * activeS;
-  const hipZ = 0.02 * activeS;
-  const kneeZ = -0.1 * activeS;
+  const shoulderZ = -0.1 * depthS;
+  const hipZ = 0.02 * depthS;
+  const kneeZ = -0.1 * depthS;
 
   // Ankles & Feet
   setLm(pose, POSE_LANDMARKS.LEFT_ANKLE, cx + ankleHalfW, ankleY, 0);
@@ -431,78 +474,78 @@ function generateFrontPose(
   );
 
   // Arms
-  const elbowDrop = lerp(0.11, 0.07, activeS);
-  const wristDrop = lerp(0.21, 0.1, activeS);
-  const armFlare = lerp(0.03, 0.01, activeS);
+  const elbowDrop = lerp(0.11, 0.07, depthS);
+  const wristDrop = lerp(0.21, 0.1, depthS);
+  const armFlare = lerp(0.03, 0.01, depthS);
   setLm(
     pose,
     POSE_LANDMARKS.LEFT_ELBOW,
     cx + shoulderHalfW + armFlare,
     leftShoulderY + elbowDrop,
-    shoulderZ - 0.04 * activeS
+    shoulderZ - 0.04 * depthS
   );
   setLm(
     pose,
     POSE_LANDMARKS.RIGHT_ELBOW,
     cx - shoulderHalfW - armFlare,
     rightShoulderY + elbowDrop,
-    shoulderZ - 0.04 * activeS
+    shoulderZ - 0.04 * depthS
   );
   setLm(
     pose,
     POSE_LANDMARKS.LEFT_WRIST,
     cx + shoulderHalfW + armFlare * 0.5,
     leftShoulderY + wristDrop,
-    shoulderZ - 0.1 * activeS
+    shoulderZ - 0.1 * depthS
   );
   setLm(
     pose,
     POSE_LANDMARKS.RIGHT_WRIST,
     cx - shoulderHalfW - armFlare * 0.5,
     rightShoulderY + wristDrop,
-    shoulderZ - 0.1 * activeS
+    shoulderZ - 0.1 * depthS
   );
   setLm(
     pose,
     POSE_LANDMARKS.LEFT_INDEX,
     cx + shoulderHalfW + armFlare * 0.5,
     leftShoulderY + wristDrop + 0.02,
-    shoulderZ - 0.1 * activeS
+    shoulderZ - 0.1 * depthS
   );
   setLm(
     pose,
     POSE_LANDMARKS.RIGHT_INDEX,
     cx - shoulderHalfW - armFlare * 0.5,
     rightShoulderY + wristDrop + 0.02,
-    shoulderZ - 0.1 * activeS
+    shoulderZ - 0.1 * depthS
   );
   setLm(
     pose,
     POSE_LANDMARKS.LEFT_PINKY,
     cx + shoulderHalfW + armFlare * 0.5 + 0.01,
     leftShoulderY + wristDrop + 0.02,
-    shoulderZ - 0.1 * activeS
+    shoulderZ - 0.1 * depthS
   );
   setLm(
     pose,
     POSE_LANDMARKS.RIGHT_PINKY,
     cx - shoulderHalfW - armFlare * 0.5 - 0.01,
     rightShoulderY + wristDrop + 0.02,
-    shoulderZ - 0.1 * activeS
+    shoulderZ - 0.1 * depthS
   );
   setLm(
     pose,
     POSE_LANDMARKS.LEFT_THUMB,
     cx + shoulderHalfW + armFlare * 0.5 - 0.01,
     leftShoulderY + wristDrop + 0.01,
-    shoulderZ - 0.1 * activeS
+    shoulderZ - 0.1 * depthS
   );
   setLm(
     pose,
     POSE_LANDMARKS.RIGHT_THUMB,
     cx - shoulderHalfW - armFlare * 0.5 + 0.01,
     rightShoulderY + wristDrop + 0.01,
-    shoulderZ - 0.1 * activeS
+    shoulderZ - 0.1 * depthS
   );
 
   // Head / Face centered above shoulders
@@ -538,5 +581,35 @@ export function generateSimulatedPose(
     case 'uneven-hips':
     case 'standing-idle':
       return generateFrontPose(scenarioId, s, timeSec);
+  }
+}
+
+export function generateDualSimulatedPose(
+  scenarioId: DualSimulatorScenarioId,
+  timeSec: number
+): DualPoseFrame {
+  const s = squatProgress(timeSec);
+
+  switch (scenarioId) {
+    case 'dual-good-squat':
+      return {
+        front: generateFrontPose('good-squat-front', s, timeSec),
+        side: generateSideRightPose('good-squat', s),
+      };
+    case 'dual-lean-and-valgus':
+      return {
+        front: generateFrontPose('knee-valgus', s, timeSec),
+        side: generateSideRightPose('forward-lean', s),
+      };
+    case 'dual-shallow-and-tilt':
+      return {
+        front: generateFrontPose('shallow-uneven-front', s, timeSec),
+        side: generateSideRightPose('shallow-squat', s),
+      };
+    case 'dual-standing-idle':
+      return {
+        front: generateFrontPose('standing-idle', s, timeSec),
+        side: generateSideRightPose('good-squat', 0),
+      };
   }
 }
