@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PostureCheck — Local Mac Squat Posture Trainer</title>
+    <title>PostureCheck — Local Mac Posture Trainer</title>
     <meta
       name="description"
-      content="100% local, on-device squat posture analyzer for macOS. Real-time pose tracking via webcam, local video, or built-in simulator with zero cloud uploads."
+      content="100% local, on-device posture analyzer for macOS. Real-time pose tracking for Squats, Push-ups, Planks, and Lunges with zero cloud uploads."
     />
     <link
       rel="icon"
@@ -35,9 +35,20 @@
           </button>
         </nav>
 
-        <div class="local-pill" title="Pose detection and analysis run 100% locally in your browser">
-          <span class="local-dot" aria-hidden="true"></span>
-          <span>100% Local</span>
+        <div class="header-right">
+          <button
+            id="btn-voice"
+            type="button"
+            class="btn btn-ghost btn-compact"
+            aria-pressed="true"
+            title="Toggle local spoken coaching cues"
+          >
+            Voice: On
+          </button>
+          <div class="local-pill" title="Pose detection and analysis run 100% locally in your browser">
+            <span class="local-dot" aria-hidden="true"></span>
+            <span>100% Local</span>
+          </div>
         </div>
       </header>
 
@@ -51,7 +62,7 @@
             <div id="stage-overlay" class="stage-overlay">
               <div class="overlay-card">
                 <p id="overlay-eyebrow" class="overlay-eyebrow">ON-DEVICE VISION</p>
-                <h2 id="overlay-title" class="overlay-title">Ready to check your squat form</h2>
+                <h2 id="overlay-title" class="overlay-title">Ready to check your form</h2>
                 <p id="overlay-message" class="overlay-message">
                   Video stays on your Mac. Start your camera or launch the live simulator to test posture detection immediately.
                 </p>
@@ -192,7 +203,53 @@
                 <span id="view-badge" class="meta-badge">Front View</span>
               </div>
             </div>
-            <div id="exercise-label" class="exercise-name">Ready</div>
+            <div class="exercise-title-row">
+              <div id="exercise-label" class="exercise-name">Ready</div>
+              <select
+                id="exercise-select"
+                class="select-input select-compact"
+                aria-label="Select exercise"
+                title="Exercise mode"
+              >
+                <option value="auto">Auto-Detect</option>
+                <option value="squat">Squat</option>
+                <option value="pushup">Push-up</option>
+                <option value="plank">Plank</option>
+                <option value="lunge">Lunge</option>
+              </select>
+            </div>
+            <div class="strictness-row">
+              <span class="strictness-label">Strictness</span>
+              <div class="strictness-toggle" role="group" aria-label="Form strictness">
+                <button
+                  id="strictness-lenient"
+                  type="button"
+                  class="strictness-btn"
+                  data-strictness="lenient"
+                  aria-pressed="false"
+                >
+                  Lenient
+                </button>
+                <button
+                  id="strictness-standard"
+                  type="button"
+                  class="strictness-btn is-active"
+                  data-strictness="standard"
+                  aria-pressed="true"
+                >
+                  Standard
+                </button>
+                <button
+                  id="strictness-strict"
+                  type="button"
+                  class="strictness-btn"
+                  data-strictness="strict"
+                  aria-pressed="false"
+                >
+                  Strict
+                </button>
+              </div>
+            </div>
           </section>
 
           <section id="verdict-card" class="panel-card verdict-card" data-status="ready">
@@ -201,14 +258,14 @@
             </div>
             <div id="posture-headline" class="verdict-headline">READY TO START</div>
             <p id="primary-cue" class="verdict-cue">
-              Stand in full view of the camera to begin squat analysis.
+              Stand in full view of the camera to begin posture analysis.
             </p>
           </section>
 
           <section class="panel-card checks-card">
             <div class="card-header-row">
               <h2 class="card-title">Live Posture Checks</h2>
-              <span class="card-subtitle">Squat Form</span>
+              <span id="checks-subtitle" class="card-subtitle">Form Checks</span>
             </div>
             <ul id="checks-list" class="checks-list"></ul>
           </section>
@@ -216,24 +273,120 @@
           <section id="rep-summary" class="panel-card rep-card">
             <div class="card-header-row">
               <h2 class="card-title">Session Summary</h2>
-              <span id="rep-last-verdict" class="rep-verdict-pill" data-verdict="none">
-                No reps yet
-              </span>
+              <div class="session-header-actions">
+                <span id="rep-last-verdict" class="rep-verdict-pill" data-verdict="none">
+                  No reps yet
+                </span>
+                <button
+                  id="btn-end-set"
+                  type="button"
+                  class="btn btn-secondary btn-xs"
+                  title="Finish set and view summary"
+                >
+                  End Set
+                </button>
+              </div>
             </div>
             <div class="rep-metrics">
               <div class="rep-stat">
                 <span id="rep-total" class="rep-value">0</span>
-                <span class="rep-label">Total Reps</span>
+                <span id="rep-total-label" class="rep-label">Total Reps</span>
               </div>
               <div class="rep-divider" aria-hidden="true"></div>
               <div class="rep-stat">
                 <span id="rep-good" class="rep-value rep-value-good">0</span>
-                <span class="rep-label">Good Posture</span>
+                <span id="rep-good-label" class="rep-label">Good Posture</span>
               </div>
             </div>
+            <div id="snapshot-strip" class="snapshot-strip" hidden aria-label="Captured bad-rep snapshots"></div>
           </section>
         </aside>
       </main>
+    </div>
+
+    <!-- End-of-Set Summary Modal -->
+    <div
+      id="summary-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="summary-modal-title"
+      hidden
+    >
+      <div class="modal-card modal-card-summary">
+        <div class="modal-header">
+          <div>
+            <p class="modal-kicker">SET COMPLETE</p>
+            <h2 id="summary-modal-title" class="modal-title">Set Summary</h2>
+          </div>
+          <div id="summary-exercises" class="summary-exercise-pills"></div>
+        </div>
+
+        <div class="summary-stats-grid">
+          <div class="summary-stat-box">
+            <span id="summary-good-pct" class="summary-stat-value summary-stat-good">0%</span>
+            <span class="summary-stat-label">Good Form</span>
+          </div>
+          <div class="summary-stat-box">
+            <span id="summary-reps" class="summary-stat-value">0 / 0</span>
+            <span id="summary-reps-label" class="summary-stat-label">Good Reps</span>
+          </div>
+          <div class="summary-stat-box">
+            <span id="summary-duration" class="summary-stat-value">0s</span>
+            <span class="summary-stat-label">Duration</span>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <h3 class="modal-section-title">Top Form Fixes</h3>
+          <ul id="summary-fixes-list" class="summary-fixes-list"></ul>
+        </div>
+
+        <div id="summary-snapshots-section" class="modal-section">
+          <h3 class="modal-section-title">Bad-Rep Snapshots</h3>
+          <div id="summary-snapshots-grid" class="summary-snapshots-grid"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-close-summary" type="button" class="btn btn-secondary">
+            Continue
+          </button>
+          <button id="btn-new-set" type="button" class="btn btn-primary">
+            Start New Set
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Snapshot Lightbox Modal -->
+    <div
+      id="snapshot-modal"
+      class="modal-backdrop modal-backdrop-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="snapshot-modal-title"
+      hidden
+    >
+      <div class="modal-card modal-card-lightbox">
+        <div class="modal-header">
+          <div>
+            <p class="modal-kicker">FORM SNAPSHOT</p>
+            <h2 id="snapshot-modal-title" class="modal-title">Bad Rep #1</h2>
+          </div>
+          <button id="btn-close-snapshot" type="button" class="btn btn-ghost btn-compact">
+            Close
+          </button>
+        </div>
+
+        <div class="lightbox-image-wrap">
+          <img id="snapshot-modal-img" class="lightbox-image" alt="Captured posture snapshot" />
+        </div>
+
+        <div class="modal-section">
+          <h3 class="modal-section-title">Detected Form Issues</h3>
+          <ul id="snapshot-modal-issues" class="snapshot-issues-list"></ul>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

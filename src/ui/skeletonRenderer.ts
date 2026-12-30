@@ -285,13 +285,25 @@ function buildJointSeverityMap(
 function isFrontCheck(check: PostureCheck): boolean {
   if (check.source === 'front') return true;
   if (check.source === 'side') return false;
-  return check.id === 'knee-alignment' || check.id === 'hip-symmetry';
+  return (
+    check.id === 'knee-alignment' ||
+    check.id === 'hip-symmetry' ||
+    check.id === 'shoulder-stack' ||
+    check.id === 'front-knee-track'
+  );
 }
 
 function isSideCheck(check: PostureCheck): boolean {
   if (check.source === 'side') return true;
   if (check.source === 'front') return false;
-  return check.id === 'torso-lean' || check.id === 'squat-depth';
+  return (
+    check.id === 'torso-lean' ||
+    check.id === 'squat-depth' ||
+    check.id === 'body-line' ||
+    check.id === 'pushup-depth' ||
+    check.id === 'lunge-depth' ||
+    check.id === 'head-alignment'
+  );
 }
 
 function getSeverityColor(severity: CheckSeverity, baseColor: string): string {
@@ -525,10 +537,12 @@ function renderSkeletonAndCallouts(
 ): void {
   const projected = landmarks.map((lm) => projectLandmark(lm, transform, mirrored));
 
-  const isSquatActive =
+  const isExerciseActive =
     analysis.status === 'good' ||
-    (analysis.exercise === 'squat' && analysis.phase !== 'standing');
-  const baseColor = isSquatActive ? COLOR_GOOD : COLOR_READY;
+    (analysis.exercise !== 'none' &&
+      analysis.exercise !== 'standing' &&
+      analysis.phase !== 'standing');
+  const baseColor = isExerciseActive ? COLOR_GOOD : COLOR_READY;
 
   const primaryLineWidth = clamp(Math.round(transform.drawH * 0.0085), 3.5, 6);
   const detailLineWidth = clamp(primaryLineWidth * 0.6, 2, 3.5);
@@ -677,7 +691,100 @@ function renderSkeletonAndCallouts(
     return;
   }
 
-  // Angle pill callouts: Knee & Torso
+  const isUpperBodyFloorExercise =
+    analysis.exercise === 'pushup' || analysis.exercise === 'plank';
+  const hasUpperBodyMetrics =
+    analysis.metrics.bodyLineDeg !== undefined ||
+    analysis.metrics.elbowAngleDeg !== undefined;
+
+  if (isUpperBodyFloorExercise && hasUpperBodyMetrics) {
+    const lElbowLm = landmarks[POSE_LANDMARKS.LEFT_ELBOW];
+    const rElbowLm = landmarks[POSE_LANDMARKS.RIGHT_ELBOW];
+    const lElbowPt = projected[POSE_LANDMARKS.LEFT_ELBOW];
+    const rElbowPt = projected[POSE_LANDMARKS.RIGHT_ELBOW];
+
+    let chosenElbowPt: ProjectedPoint | null = null;
+    if (analysis.view === 'side-left' && lElbowPt?.visible) {
+      chosenElbowPt = lElbowPt;
+    } else if (analysis.view === 'side-right' && rElbowPt?.visible) {
+      chosenElbowPt = rElbowPt;
+    } else if (lElbowPt?.visible && rElbowPt?.visible) {
+      const lVis = lElbowLm?.visibility ?? 1;
+      const rVis = rElbowLm?.visibility ?? 1;
+      chosenElbowPt = lVis >= rVis ? lElbowPt : rElbowPt;
+    } else {
+      chosenElbowPt = lElbowPt?.visible ? lElbowPt : rElbowPt?.visible ? rElbowPt : null;
+    }
+
+    let elbowPillBox: { x: number; y: number; w: number; h: number } | null = null;
+    if (
+      chosenElbowPt &&
+      analysis.metrics.elbowAngleDeg !== undefined &&
+      Number.isFinite(analysis.metrics.elbowAngleDeg)
+    ) {
+      const elbowSev = worstSeverity(
+        getCheckSeverity(analysis, 'pushup-depth'),
+        getCheckSeverity(analysis, 'elbow-position')
+      );
+      const preferLeft = chosenElbowPt.x > width * 0.55;
+      elbowPillBox = drawAnglePill(
+        ctx,
+        `Elbow: ${Math.round(analysis.metrics.elbowAngleDeg)}°`,
+        chosenElbowPt.x,
+        chosenElbowPt.y,
+        elbowSev,
+        baseColor,
+        width,
+        height,
+        preferLeft
+      );
+    }
+
+    const lHipPt = projected[POSE_LANDMARKS.LEFT_HIP];
+    const rHipPt = projected[POSE_LANDMARKS.RIGHT_HIP];
+    let bodyAnchor: { x: number; y: number } | null = null;
+    if (analysis.view === 'side-left' && lHipPt?.visible) {
+      bodyAnchor = { x: lHipPt.x, y: lHipPt.y };
+    } else if (analysis.view === 'side-right' && rHipPt?.visible) {
+      bodyAnchor = { x: rHipPt.x, y: rHipPt.y };
+    } else if (lHipPt?.visible && rHipPt?.visible) {
+      bodyAnchor = {
+        x: (lHipPt.x + rHipPt.x) / 2,
+        y: (lHipPt.y + rHipPt.y) / 2,
+      };
+    } else if (lHipPt?.visible) {
+      bodyAnchor = { x: lHipPt.x, y: lHipPt.y };
+    } else if (rHipPt?.visible) {
+      bodyAnchor = { x: rHipPt.x, y: rHipPt.y };
+    }
+
+    if (
+      bodyAnchor &&
+      analysis.metrics.bodyLineDeg !== undefined &&
+      Number.isFinite(analysis.metrics.bodyLineDeg)
+    ) {
+      const bodySev = getCheckSeverity(analysis, 'body-line');
+      let adjustedY = bodyAnchor.y;
+      if (elbowPillBox && Math.abs(adjustedY - (elbowPillBox.y + elbowPillBox.h / 2)) < 34) {
+        adjustedY = Math.max(28, elbowPillBox.y - 24);
+      }
+      const preferLeft = bodyAnchor.x > width * 0.5;
+      drawAnglePill(
+        ctx,
+        `Body: ${Math.round(analysis.metrics.bodyLineDeg)}°`,
+        bodyAnchor.x,
+        adjustedY,
+        bodySev,
+        baseColor,
+        width,
+        height,
+        preferLeft
+      );
+    }
+    return;
+  }
+
+  // Angle pill callouts: Knee & Torso (Squat & Lunge)
   const lKneeLm = landmarks[POSE_LANDMARKS.LEFT_KNEE];
   const rKneeLm = landmarks[POSE_LANDMARKS.RIGHT_KNEE];
   const lKneePt = projected[POSE_LANDMARKS.LEFT_KNEE];
@@ -698,11 +805,14 @@ function renderSkeletonAndCallouts(
 
   let kneePillBox: { x: number; y: number; w: number; h: number } | null = null;
   if (chosenKneePt && Number.isFinite(analysis.metrics.kneeAngleDeg)) {
+    const depthCheckId = analysis.exercise === 'lunge' ? 'lunge-depth' : 'squat-depth';
+    const alignCheckId =
+      analysis.exercise === 'lunge' ? 'front-knee-track' : 'knee-alignment';
     const kneeSev = options.dualSideMode
-      ? getCheckSeverity(analysis, 'squat-depth')
+      ? getCheckSeverity(analysis, depthCheckId)
       : worstSeverity(
-          getCheckSeverity(analysis, 'squat-depth'),
-          getCheckSeverity(analysis, 'knee-alignment')
+          getCheckSeverity(analysis, depthCheckId),
+          getCheckSeverity(analysis, alignCheckId)
         );
     const preferLeft = chosenKneePt.x > width * 0.55;
     kneePillBox = drawAnglePill(

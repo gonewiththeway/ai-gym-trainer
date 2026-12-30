@@ -16,10 +16,12 @@ import {
   PostureCheck,
   PostureMetrics,
   SquatPhase,
+  StrictnessLevel,
 } from './types';
 
 export interface SquatPostureAnalyzerOptions {
   smoothingAlpha?: number;
+  strictness?: StrictnessLevel;
 }
 
 const LEFT_KEY_INDICES = [
@@ -63,6 +65,8 @@ export class SquatPostureAnalyzer {
   private readonly frontSmoother: LandmarkSmoother;
   private readonly sideSmoother: LandmarkSmoother;
 
+  private strictness: StrictnessLevel;
+
   private phase: SquatPhase = 'standing';
   private repCount = 0;
   private goodRepCount = 0;
@@ -77,9 +81,18 @@ export class SquatPostureAnalyzer {
 
   constructor(options: SquatPostureAnalyzerOptions = {}) {
     const alpha = options.smoothingAlpha ?? 0.45;
+    this.strictness = options.strictness ?? 'standard';
     this.smoother = new LandmarkSmoother(alpha);
     this.frontSmoother = new LandmarkSmoother(alpha);
     this.sideSmoother = new LandmarkSmoother(alpha);
+  }
+
+  setStrictness(level: StrictnessLevel): void {
+    this.strictness = level;
+  }
+
+  getStrictness(): StrictnessLevel {
+    return this.strictness;
   }
 
   reset(): void {
@@ -624,10 +637,57 @@ export class SquatPostureAnalyzer {
     }
   }
 
+  private getThresholds() {
+    if (this.strictness === 'lenient') {
+      return {
+        torsoWarnDeg: 47,
+        torsoErrorDeg: 55,
+        depthDescendDeg: 120,
+        depthOkDeg: 118,
+        depthWarnDeg: 132,
+        depthRepShallowDeg: 128,
+        kneeWidthWarn: 0.82,
+        kneeWidthError: 0.72,
+        hipTiltWarnDeg: 7.0,
+        hipTiltErrorDeg: 9.5,
+      };
+    }
+    if (this.strictness === 'strict') {
+      return {
+        torsoWarnDeg: 34,
+        torsoErrorDeg: 42,
+        depthDescendDeg: 102,
+        depthOkDeg: 100,
+        depthWarnDeg: 114,
+        depthRepShallowDeg: 110,
+        kneeWidthWarn: 0.93,
+        kneeWidthError: 0.83,
+        hipTiltWarnDeg: 3.0,
+        hipTiltErrorDeg: 5.5,
+      };
+    }
+    return {
+      torsoWarnDeg: 40,
+      torsoErrorDeg: 48,
+      depthDescendDeg: 110,
+      depthOkDeg: 108,
+      depthWarnDeg: 122,
+      depthRepShallowDeg: 118,
+      kneeWidthWarn: 0.88,
+      kneeWidthError: 0.78,
+      hipTiltWarnDeg: 4.5,
+      hipTiltErrorDeg: 7,
+    };
+  }
+
   private completeRep(): void {
     this.repCount += 1;
+    const t = this.getThresholds();
 
-    if (this.minKneeAngleInRep > 118 && this.maxHipBelowKneeInRep < -0.05) {
+    if (
+      this.minKneeAngleInRep > t.depthRepShallowDeg &&
+      this.maxHipBelowKneeInRep < -0.05
+    ) {
       this.repIssues.add(SHALLOW_DEPTH_ISSUE);
     }
 
@@ -655,6 +715,7 @@ export class SquatPostureAnalyzer {
       kneeWidthRatio,
       hipTiltDeg,
     } = metrics;
+    const t = this.getThresholds();
 
     const hasCoronalView = view === 'front' || view === 'dual';
     const sagittalSource: CheckSource | undefined =
@@ -665,10 +726,10 @@ export class SquatPostureAnalyzer {
     // 1. Back / Torso Alignment
     let torsoStatus: CheckSeverity = 'ok';
     let torsoMessage = 'Torso upright and braced';
-    if (torsoLeanDeg > 48) {
+    if (torsoLeanDeg > t.torsoErrorDeg) {
       torsoStatus = 'error';
       torsoMessage = 'Excessive forward lean — lift your chest';
-    } else if (torsoLeanDeg > 40) {
+    } else if (torsoLeanDeg > t.torsoWarnDeg) {
       torsoStatus = 'warn';
       torsoMessage = 'Slight forward lean — keep chest tall';
     }
@@ -703,7 +764,7 @@ export class SquatPostureAnalyzer {
         depthMessage = 'Ready for next rep';
       }
     } else if (this.phase === 'descending') {
-      if (kneeAngleDeg <= 110) {
+      if (kneeAngleDeg <= t.depthDescendDeg) {
         depthStatus = 'ok';
         depthMessage = 'Good parallel depth';
       } else {
@@ -719,7 +780,7 @@ export class SquatPostureAnalyzer {
         kneeAngleDeg < this.prevKneeAngle - 0.5;
 
       if (
-        this.minKneeAngleInRep <= 108 ||
+        this.minKneeAngleInRep <= t.depthOkDeg ||
         this.maxHipBelowKneeInRep >= -0.025
       ) {
         depthStatus = 'ok';
@@ -727,7 +788,7 @@ export class SquatPostureAnalyzer {
       } else if (isActivelyDescending) {
         depthStatus = 'ok';
         depthMessage = 'Descending...';
-      } else if (this.minKneeAngleInRep <= 122) {
+      } else if (this.minKneeAngleInRep <= t.depthWarnDeg) {
         depthStatus = 'warn';
         depthMessage = 'Almost parallel — go slightly deeper';
       } else {
@@ -759,10 +820,10 @@ export class SquatPostureAnalyzer {
       : 'Side view';
 
     if (hasCoronalView && kneeAngleDeg < 150) {
-      if (kneeWidthRatio < 0.78) {
+      if (kneeWidthRatio < t.kneeWidthError) {
         kneeStatus = 'error';
         kneeMessage = 'Knees caving inward — push knees out over toes';
-      } else if (kneeWidthRatio < 0.88) {
+      } else if (kneeWidthRatio < t.kneeWidthWarn) {
         kneeStatus = 'warn';
         kneeMessage = 'Keep knees aligned over toes';
       } else {
@@ -793,10 +854,10 @@ export class SquatPostureAnalyzer {
 
     if (hasCoronalView) {
       symmetryValueLabel = `${hipTiltDeg.toFixed(1)}°`;
-      if (hipTiltDeg > 7) {
+      if (hipTiltDeg > t.hipTiltErrorDeg) {
         symmetryStatus = 'error';
         symmetryMessage = 'Hips/shoulders uneven — balance weight evenly';
-      } else if (hipTiltDeg > 4.5) {
+      } else if (hipTiltDeg > t.hipTiltWarnDeg) {
         symmetryStatus = 'warn';
         symmetryMessage = 'Slight tilt — keep hips level';
       } else {

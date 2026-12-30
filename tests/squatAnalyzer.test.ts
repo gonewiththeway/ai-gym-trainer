@@ -273,8 +273,11 @@ describe('SquatPostureAnalyzer guards', () => {
 
 describe('Simulator scenarios', () => {
   it('defines all 6 expected scenarios', () => {
-    expect(SIMULATOR_SCENARIOS).toHaveLength(6);
-    const ids = SIMULATOR_SCENARIOS.map((s) => s.id);
+    const squatScenarios = SIMULATOR_SCENARIOS.filter(
+      (s) => s.exercise === 'squat' || s.exercise === 'standing'
+    );
+    expect(squatScenarios).toHaveLength(6);
+    const ids = squatScenarios.map((s) => s.id);
     expect(ids).toEqual([
       'good-squat',
       'forward-lean',

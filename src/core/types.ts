@@ -41,9 +41,24 @@ export const POSE_LANDMARKS = {
   RIGHT_FOOT_INDEX: 32,
 } as const;
 
-export type ExerciseType = 'none' | 'standing' | 'squat';
+export type ExerciseType =
+  | 'none'
+  | 'standing'
+  | 'squat'
+  | 'pushup'
+  | 'plank'
+  | 'lunge';
 
-export type SquatPhase = 'standing' | 'descending' | 'bottom' | 'ascending';
+export type ExerciseSelection = 'auto' | 'squat' | 'pushup' | 'plank' | 'lunge';
+
+export type StrictnessLevel = 'lenient' | 'standard' | 'strict';
+
+export type SquatPhase =
+  | 'standing'
+  | 'descending'
+  | 'bottom'
+  | 'ascending'
+  | 'holding';
 
 export type CameraView = 'front' | 'side-left' | 'side-right' | 'dual';
 
@@ -60,7 +75,14 @@ export type PostureCheckId =
   | 'torso-lean'
   | 'squat-depth'
   | 'knee-alignment'
-  | 'hip-symmetry';
+  | 'hip-symmetry'
+  | 'body-line'
+  | 'pushup-depth'
+  | 'elbow-position'
+  | 'head-alignment'
+  | 'shoulder-stack'
+  | 'lunge-depth'
+  | 'front-knee-track';
 
 export type CheckSource = 'front' | 'side' | 'single';
 
@@ -81,6 +103,8 @@ export interface PostureMetrics {
   kneeWidthRatio: number;
   hipTiltDeg: number;
   visibilityScore: number;
+  elbowAngleDeg?: number;
+  bodyLineDeg?: number;
 }
 
 export interface PostureAnalysis {
@@ -97,6 +121,8 @@ export interface PostureAnalysis {
   goodRepCount: number;
   lastRepVerdict: 'none' | 'good' | 'needs-fix';
   lastRepIssues: string[];
+  holdSeconds?: number;
+  goodHoldSeconds?: number;
   activeCameras?: {
     front: boolean;
     side: boolean;
@@ -109,13 +135,20 @@ export type SimulatorScenarioId =
   | 'knee-valgus'
   | 'shallow-squat'
   | 'uneven-hips'
-  | 'standing-idle';
+  | 'standing-idle'
+  | 'pushup-good'
+  | 'pushup-hip-sag'
+  | 'plank-good'
+  | 'plank-hip-sag'
+  | 'lunge-good'
+  | 'lunge-forward-lean';
 
 export interface SimulatorScenario {
   id: SimulatorScenarioId;
   name: string;
   description: string;
   view: CameraView;
+  exercise: ExerciseType;
   expectedStatus: 'good' | 'needs-fix' | 'ready';
 }
 
@@ -135,4 +168,25 @@ export interface DualSimulatorScenario {
 export interface DualPoseFrame {
   front: NormalizedLandmark[];
   side: NormalizedLandmark[];
+}
+
+export interface BadRepSnapshot {
+  id: string;
+  exerciseLabel: string;
+  repNumber: number;
+  timestampMs: number;
+  issues: string[];
+  dataUrl: string;
+}
+
+export interface SetSummaryData {
+  exercises: string[];
+  durationSec: number;
+  totalReps: number;
+  goodReps: number;
+  holdSeconds: number;
+  goodHoldSeconds: number;
+  goodFormPct: number;
+  topFixes: Array<{ issue: string; count: number }>;
+  snapshots: BadRepSnapshot[];
 }

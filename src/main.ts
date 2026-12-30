@@ -1,21 +1,26 @@
+import { MultiExercisePostureAnalyzer } from './core/multiExerciseAnalyzer';
 import {
   DUAL_SIMULATOR_SCENARIOS,
   SIMULATOR_SCENARIOS,
   generateDualSimulatedPose,
   generateSimulatedPose,
 } from './core/simulator';
-import { SquatPostureAnalyzer } from './core/squatAnalyzer';
 import type {
+  BadRepSnapshot,
   CameraView,
   DualSimulatorScenarioId,
+  ExerciseSelection,
   NormalizedLandmark,
   PostureAnalysis,
   PostureCheck,
   PostureStatus,
   SimulatorScenarioId,
   SquatPhase,
+  StrictnessLevel,
 } from './core/types';
 import { renderDualPoseStage, renderPoseStage } from './ui/skeletonRenderer';
+import { BadRepSnapshotManager } from './ui/snapshotManager';
+import { LocalVoiceCoach } from './ui/voiceCoach';
 import { LocalPoseDetector } from './vision/poseDetector';
 
 type InputMode = 'webcam' | 'simulate' | 'video';
@@ -48,7 +53,7 @@ const DEFAULT_FALLBACK_CHECKS: ReadonlyArray<PostureCheck> = [
     label: 'Squat Depth',
     status: 'ok',
     valueLabel: '--',
-    message: 'Waiting for squat movement.',
+    message: 'Waiting for movement.',
     affectedJoints: [],
   },
   {
@@ -56,7 +61,7 @@ const DEFAULT_FALLBACK_CHECKS: ReadonlyArray<PostureCheck> = [
     label: 'Knee Alignment',
     status: 'ok',
     valueLabel: '--',
-    message: 'Keep knees tracking over toes.',
+    message: 'Keep joints aligned through each rep.',
     affectedJoints: [],
   },
   {
@@ -74,6 +79,7 @@ const PHASE_LABELS: Record<SquatPhase, string> = {
   descending: 'Descending',
   bottom: 'Bottom',
   ascending: 'Ascending',
+  holding: 'Holding',
 };
 
 const VIEW_LABELS: Record<CameraView, string> = {
@@ -114,6 +120,8 @@ const layoutTabs: Record<CameraLayout, HTMLButtonElement> = {
   dual: getEl<HTMLButtonElement>('layout-dual'),
 };
 
+const btnVoice = getEl<HTMLButtonElement>('btn-voice');
+
 const stageFrame = getEl<HTMLDivElement>('stage-frame');
 const stageCanvas = getEl<HTMLCanvasElement>('stage-canvas');
 const videoEl = getEl<HTMLVideoElement>('webcam-video');
@@ -144,23 +152,54 @@ const btnMirror = getEl<HTMLButtonElement>('btn-mirror');
 const btnReset = getEl<HTMLButtonElement>('btn-reset');
 
 const exerciseLabelEl = getEl<HTMLDivElement>('exercise-label');
+const exerciseSelect = getEl<HTMLSelectElement>('exercise-select');
+const strictnessBtns: Record<StrictnessLevel, HTMLButtonElement> = {
+  lenient: getEl<HTMLButtonElement>('strictness-lenient'),
+  standard: getEl<HTMLButtonElement>('strictness-standard'),
+  strict: getEl<HTMLButtonElement>('strictness-strict'),
+};
 const phaseBadgeEl = getEl<HTMLSpanElement>('phase-badge');
 const viewBadgeEl = getEl<HTMLSpanElement>('view-badge');
 const verdictCardEl = getEl<HTMLElement>('verdict-card');
 const verdictTagEl = getEl<HTMLSpanElement>('verdict-tag');
 const postureHeadlineEl = getEl<HTMLDivElement>('posture-headline');
 const primaryCueEl = getEl<HTMLParagraphElement>('primary-cue');
+const checksSubtitleEl = getEl<HTMLSpanElement>('checks-subtitle');
 const checksListEl = getEl<HTMLUListElement>('checks-list');
 const repTotalEl = getEl<HTMLSpanElement>('rep-total');
+const repTotalLabelEl = getEl<HTMLSpanElement>('rep-total-label');
 const repGoodEl = getEl<HTMLSpanElement>('rep-good');
+const repGoodLabelEl = getEl<HTMLSpanElement>('rep-good-label');
 const repLastVerdictEl = getEl<HTMLSpanElement>('rep-last-verdict');
+const btnEndSet = getEl<HTMLButtonElement>('btn-end-set');
+const snapshotStripEl = getEl<HTMLDivElement>('snapshot-strip');
+
+const summaryModalEl = getEl<HTMLDivElement>('summary-modal');
+const summaryExercisesEl = getEl<HTMLDivElement>('summary-exercises');
+const summaryGoodPctEl = getEl<HTMLSpanElement>('summary-good-pct');
+const summaryRepsEl = getEl<HTMLSpanElement>('summary-reps');
+const summaryRepsLabelEl = getEl<HTMLSpanElement>('summary-reps-label');
+const summaryDurationEl = getEl<HTMLSpanElement>('summary-duration');
+const summaryFixesListEl = getEl<HTMLUListElement>('summary-fixes-list');
+const summarySnapshotsSectionEl = getEl<HTMLDivElement>('summary-snapshots-section');
+const summarySnapshotsGridEl = getEl<HTMLDivElement>('summary-snapshots-grid');
+const btnCloseSummary = getEl<HTMLButtonElement>('btn-close-summary');
+const btnNewSet = getEl<HTMLButtonElement>('btn-new-set');
+
+const snapshotModalEl = getEl<HTMLDivElement>('snapshot-modal');
+const snapshotModalTitleEl = getEl<HTMLHeadingElement>('snapshot-modal-title');
+const snapshotModalImgEl = getEl<HTMLImageElement>('snapshot-modal-img');
+const snapshotModalIssuesEl = getEl<HTMLUListElement>('snapshot-modal-issues');
+const btnCloseSnapshot = getEl<HTMLButtonElement>('btn-close-snapshot');
 
 const ctx = stageCanvas.getContext('2d');
 if (!ctx) {
   throw new Error('Could not acquire 2D canvas context');
 }
 
-const analyzer = new SquatPostureAnalyzer();
+const analyzer = new MultiExercisePostureAnalyzer();
+const voiceCoach = new LocalVoiceCoach();
+const snapshotManager = new BadRepSnapshotManager();
 const detector = new LocalPoseDetector();
 let sideDetector: LocalPoseDetector | null = null;
 
@@ -193,6 +232,8 @@ let videoLoaded = false;
 let cameraActive = false;
 let cameraStarting = false;
 let simStartMs = performance.now();
+let prevFrameMs: number | null = null;
+let latestAnalysis: PostureAnalysis | null = null;
 let rafId: number | null = null;
 
 let stageWidth = 800;
@@ -206,8 +247,11 @@ let prevStatus: PostureStatus | '' = '';
 let prevVerdictTag = '';
 let prevHeadline = '';
 let prevCue = '';
-let prevRepTotal = -1;
-let prevRepGood = -1;
+let prevChecksSubtitle = '';
+let prevRepTotalDisplay = '';
+let prevRepGoodDisplay = '';
+let prevRepTotalLabel = '';
+let prevRepGoodLabel = '';
 let prevLastRepVerdict = '';
 let prevLastRepIssues = '';
 const checkRowMap = new Map<string, CheckRowRefs>();
@@ -388,6 +432,259 @@ function renderChecks(checks: ReadonlyArray<PostureCheck>): void {
   }
 }
 
+function isValidStrictness(val: string | null): val is StrictnessLevel {
+  return val === 'lenient' || val === 'standard' || val === 'strict';
+}
+
+function isValidSelection(val: string | null): val is ExerciseSelection {
+  return (
+    val === 'auto' ||
+    val === 'squat' ||
+    val === 'pushup' ||
+    val === 'plank' ||
+    val === 'lunge'
+  );
+}
+
+function updateVoiceButton(): void {
+  const enabled = voiceCoach.isEnabled();
+  btnVoice.setAttribute('aria-pressed', String(enabled));
+  btnVoice.textContent = enabled ? 'Voice: On' : 'Voice: Off';
+}
+
+function updateStrictnessButtons(level: StrictnessLevel): void {
+  for (const key of ['lenient', 'standard', 'strict'] as const) {
+    const active = key === level;
+    strictnessBtns[key].classList.toggle('is-active', active);
+    strictnessBtns[key].setAttribute('aria-pressed', String(active));
+  }
+}
+
+function formatDuration(seconds: number): string {
+  const rounded = Math.max(0, Math.round(seconds));
+  if (rounded < 60) {
+    return `${rounded}s`;
+  }
+  const mins = Math.floor(rounded / 60);
+  const secs = rounded % 60;
+  return `${mins}m ${secs}s`;
+}
+
+function formatHoldTime(seconds: number): string {
+  return `${Math.max(0, seconds).toFixed(1)}s`;
+}
+
+function captureCanvasDataUrl(): string {
+  try {
+    return stageCanvas.toDataURL('image/jpeg', 0.82);
+  } catch {
+    return '';
+  }
+}
+
+function formatSnapshotLabel(snapshot: BadRepSnapshot): string {
+  return snapshot.repNumber > 0
+    ? `Bad Rep #${snapshot.repNumber}`
+    : `${snapshot.exerciseLabel} Hold`;
+}
+
+function openSnapshotModal(snapshot: BadRepSnapshot): void {
+  const label = formatSnapshotLabel(snapshot);
+  snapshotModalTitleEl.textContent = `${snapshot.exerciseLabel} — ${label}`;
+  snapshotModalImgEl.src = snapshot.dataUrl;
+  snapshotModalImgEl.alt = `${snapshot.exerciseLabel} ${label} posture snapshot`;
+
+  snapshotModalIssuesEl.innerHTML = '';
+  const issues =
+    snapshot.issues.length > 0 ? snapshot.issues : ['Form issue detected'];
+  for (const issue of issues) {
+    const li = document.createElement('li');
+    li.className = 'snapshot-issue-item';
+    li.textContent = issue;
+    snapshotModalIssuesEl.appendChild(li);
+  }
+
+  snapshotModalEl.hidden = false;
+}
+
+function closeSnapshotModal(): void {
+  snapshotModalEl.hidden = true;
+}
+
+function renderSnapshotStrip(): void {
+  const snapshots = snapshotManager.getSnapshots();
+  snapshotStripEl.innerHTML = '';
+
+  if (snapshots.length === 0) {
+    snapshotStripEl.hidden = true;
+    return;
+  }
+
+  snapshotStripEl.hidden = false;
+  for (const snapshot of snapshots) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'snapshot-thumb-btn';
+    btn.title = `${formatSnapshotLabel(snapshot)} — Click to inspect`;
+
+    const img = document.createElement('img');
+    img.className = 'snapshot-thumb-img';
+    img.src = snapshot.dataUrl;
+    img.alt = formatSnapshotLabel(snapshot);
+
+    const badge = document.createElement('span');
+    badge.className = 'snapshot-thumb-badge';
+    badge.textContent =
+      snapshot.repNumber > 0 ? `Bad Rep #${snapshot.repNumber}` : 'Plank';
+
+    btn.appendChild(img);
+    btn.appendChild(badge);
+    btn.addEventListener('click', () => {
+      openSnapshotModal(snapshot);
+    });
+    snapshotStripEl.appendChild(btn);
+  }
+}
+
+function openSummaryModal(): void {
+  const analysis: PostureAnalysis = latestAnalysis ?? {
+    exercise: 'none',
+    exerciseLabel: 'Ready',
+    phase: 'standing',
+    view: 'front',
+    status: 'ready',
+    headline: 'READY TO START',
+    primaryCue: '',
+    checks: [],
+    metrics: {
+      kneeAngleDeg: 0,
+      torsoLeanDeg: 0,
+      hipBelowKneeNorm: 0,
+      kneeWidthRatio: 1,
+      hipTiltDeg: 0,
+      visibilityScore: 0,
+    },
+    repCount: 0,
+    goodRepCount: 0,
+    lastRepVerdict: 'none',
+    lastRepIssues: [],
+  };
+
+  const summary = snapshotManager.buildSummary(analysis, performance.now());
+
+  summaryExercisesEl.innerHTML = '';
+  const exerciseNames =
+    summary.exercises.length > 0 ? summary.exercises : ['Session'];
+  for (const name of exerciseNames) {
+    const pill = document.createElement('span');
+    pill.className = 'meta-badge';
+    pill.textContent = name;
+    summaryExercisesEl.appendChild(pill);
+  }
+
+  summaryGoodPctEl.textContent = `${summary.goodFormPct}%`;
+  summaryDurationEl.textContent = formatDuration(summary.durationSec);
+
+  if (summary.totalReps === 0 && summary.holdSeconds > 0) {
+    summaryRepsEl.textContent = `${formatHoldTime(summary.goodHoldSeconds)} / ${formatHoldTime(summary.holdSeconds)}`;
+    summaryRepsLabelEl.textContent = 'Good Hold';
+  } else {
+    summaryRepsEl.textContent = `${summary.goodReps} / ${summary.totalReps}`;
+    summaryRepsLabelEl.textContent = 'Good Reps';
+  }
+
+  summaryFixesListEl.innerHTML = '';
+  if (summary.topFixes.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'summary-fix-empty';
+    empty.textContent = 'Clean set — no recurring form issues detected.';
+    summaryFixesListEl.appendChild(empty);
+  } else {
+    for (const fix of summary.topFixes) {
+      const li = document.createElement('li');
+      li.className = 'summary-fix-item';
+
+      const textSpan = document.createElement('span');
+      textSpan.textContent = fix.issue;
+
+      const countSpan = document.createElement('span');
+      countSpan.className = 'summary-fix-count';
+      countSpan.textContent = `${fix.count}×`;
+
+      li.appendChild(textSpan);
+      li.appendChild(countSpan);
+      summaryFixesListEl.appendChild(li);
+    }
+  }
+
+  summarySnapshotsGridEl.innerHTML = '';
+  if (summary.snapshots.length === 0) {
+    summarySnapshotsSectionEl.hidden = true;
+  } else {
+    summarySnapshotsSectionEl.hidden = false;
+    for (const snapshot of summary.snapshots) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'summary-snap-card';
+      card.title = `${snapshot.exerciseLabel} — Click to inspect`;
+
+      const img = document.createElement('img');
+      img.className = 'summary-snap-img';
+      img.src = snapshot.dataUrl;
+      img.alt = formatSnapshotLabel(snapshot);
+
+      const caption = document.createElement('span');
+      caption.className = 'summary-snap-caption';
+      caption.textContent = formatSnapshotLabel(snapshot);
+
+      card.appendChild(img);
+      card.appendChild(caption);
+      card.addEventListener('click', () => {
+        openSnapshotModal(snapshot);
+      });
+      summarySnapshotsGridEl.appendChild(card);
+    }
+  }
+
+  summaryModalEl.hidden = false;
+}
+
+function closeSummaryModal(): void {
+  summaryModalEl.hidden = true;
+}
+
+function resetSession(resetSimClock = false): void {
+  analyzer.reset();
+  voiceCoach.reset();
+  snapshotManager.reset(performance.now());
+  renderSnapshotStrip();
+  prevFrameMs = null;
+  if (resetSimClock && currentMode === 'simulate') {
+    simStartMs = performance.now();
+  }
+}
+
+function getChecksSubtitle(analysis: PostureAnalysis): string {
+  switch (analysis.exercise) {
+    case 'squat':
+      return 'Squat Form';
+    case 'pushup':
+      return 'Push-up Form';
+    case 'plank':
+      return 'Plank Form';
+    case 'lunge':
+      return 'Lunge Form';
+    default: {
+      const sel = analyzer.getSelection();
+      if (sel === 'squat') return 'Squat Form';
+      if (sel === 'pushup') return 'Push-up Form';
+      if (sel === 'plank') return 'Plank Form';
+      if (sel === 'lunge') return 'Lunge Form';
+      return 'Form Checks';
+    }
+  }
+}
+
 function updatePanel(analysis: PostureAnalysis): void {
   if (prevExerciseText !== analysis.exerciseLabel) {
     exerciseLabelEl.textContent = analysis.exerciseLabel;
@@ -427,27 +724,81 @@ function updatePanel(analysis: PostureAnalysis): void {
     prevCue = analysis.primaryCue;
   }
 
-  renderChecks(analysis.checks);
-
-  if (prevRepTotal !== analysis.repCount) {
-    repTotalEl.textContent = String(analysis.repCount);
-    prevRepTotal = analysis.repCount;
+  const checksSubtitle = getChecksSubtitle(analysis);
+  if (prevChecksSubtitle !== checksSubtitle) {
+    checksSubtitleEl.textContent = checksSubtitle;
+    prevChecksSubtitle = checksSubtitle;
   }
 
-  if (prevRepGood !== analysis.goodRepCount) {
-    repGoodEl.textContent = String(analysis.goodRepCount);
-    prevRepGood = analysis.goodRepCount;
+  renderChecks(analysis.checks);
+
+  const isPlankMode =
+    analysis.exercise === 'plank' ||
+    (analyzer.getSelection() === 'plank' && analysis.repCount === 0);
+
+  const nextTotalLabel = isPlankMode ? 'Hold Time' : 'Total Reps';
+  const nextGoodLabel = isPlankMode ? 'Good Hold' : 'Good Posture';
+  const nextTotalDisplay = isPlankMode
+    ? formatHoldTime(analysis.holdSeconds ?? 0)
+    : String(analysis.repCount);
+  const nextGoodDisplay = isPlankMode
+    ? formatHoldTime(analysis.goodHoldSeconds ?? 0)
+    : String(analysis.goodRepCount);
+
+  if (prevRepTotalLabel !== nextTotalLabel) {
+    repTotalLabelEl.textContent = nextTotalLabel;
+    prevRepTotalLabel = nextTotalLabel;
+  }
+
+  if (prevRepGoodLabel !== nextGoodLabel) {
+    repGoodLabelEl.textContent = nextGoodLabel;
+    prevRepGoodLabel = nextGoodLabel;
+  }
+
+  if (prevRepTotalDisplay !== nextTotalDisplay) {
+    repTotalEl.textContent = nextTotalDisplay;
+    prevRepTotalDisplay = nextTotalDisplay;
+  }
+
+  if (prevRepGoodDisplay !== nextGoodDisplay) {
+    repGoodEl.textContent = nextGoodDisplay;
+    prevRepGoodDisplay = nextGoodDisplay;
   }
 
   const issuesSummary = analysis.lastRepIssues.join(', ');
-  if (
+  if (isPlankMode) {
+    const plankVerdict =
+      analysis.status === 'good'
+        ? 'good'
+        : analysis.status === 'needs-fix'
+          ? 'needs-fix'
+          : 'none';
+    if (
+      prevLastRepVerdict !== `plank-${plankVerdict}` ||
+      prevLastRepIssues !== issuesSummary
+    ) {
+      repLastVerdictEl.dataset.verdict = plankVerdict;
+      if (plankVerdict === 'good') {
+        repLastVerdictEl.textContent = 'Holding Good';
+        repLastVerdictEl.title = 'Plank alignment looks solid';
+      } else if (plankVerdict === 'needs-fix') {
+        repLastVerdictEl.textContent = 'Fix Form';
+        repLastVerdictEl.title = analysis.primaryCue || 'Adjust plank alignment';
+      } else {
+        repLastVerdictEl.textContent = 'Hold Ready';
+        repLastVerdictEl.title = '';
+      }
+      prevLastRepVerdict = `plank-${plankVerdict}`;
+      prevLastRepIssues = issuesSummary;
+    }
+  } else if (
     prevLastRepVerdict !== analysis.lastRepVerdict ||
     prevLastRepIssues !== issuesSummary
   ) {
     repLastVerdictEl.dataset.verdict = analysis.lastRepVerdict;
     if (analysis.lastRepVerdict === 'good') {
       repLastVerdictEl.textContent = 'Last: Good';
-      repLastVerdictEl.title = 'Last repetition met squat posture checks';
+      repLastVerdictEl.title = 'Last repetition met posture checks';
     } else if (analysis.lastRepVerdict === 'needs-fix') {
       repLastVerdictEl.textContent = 'Last: Fix Needed';
       repLastVerdictEl.title = issuesSummary || 'Form issue detected on last rep';
@@ -860,7 +1211,7 @@ async function startWebcam(): Promise<void> {
 
     cameraActive = true;
     cameraStarting = false;
-    analyzer.reset();
+    resetSession();
     hideOverlay();
     updateControlsVisibility();
   } catch (err) {
@@ -880,7 +1231,7 @@ async function startWebcam(): Promise<void> {
 
 function stopWebcam(): void {
   stopMediaPlayback();
-  analyzer.reset();
+  resetSession();
   updateControlsVisibility();
   showWebcamReadyOverlay();
 }
@@ -933,7 +1284,7 @@ async function handleVideoFileSelected(file: File): Promise<void> {
     }
 
     videoLoaded = true;
-    analyzer.reset();
+    resetSession();
     hideOverlay();
   } catch {
     stopMediaPlayback();
@@ -955,7 +1306,7 @@ function setLayout(layout: CameraLayout): void {
 
   const wasCameraActive = cameraActive;
   cameraLayout = layout;
-  analyzer.reset();
+  resetSession();
 
   if (currentMode === 'simulate') {
     populateScenarioSelect();
@@ -987,7 +1338,7 @@ function setMode(mode: InputMode): void {
 
   stopMediaPlayback();
   currentMode = mode;
-  analyzer.reset();
+  resetSession();
   if (mode === 'simulate') {
     populateScenarioSelect();
   }
@@ -1002,7 +1353,7 @@ function setMode(mode: InputMode): void {
     videoFilename.textContent = 'No clip selected';
     showOverlay({
       eyebrow: 'LOCAL VIDEO',
-      title: 'Analyze a saved squat video',
+      title: 'Analyze a saved workout video',
       message:
         'Choose an MP4, MOV, or WebM file from your Mac. Frames are processed locally without uploading.',
       isError: false,
@@ -1012,7 +1363,30 @@ function setMode(mode: InputMode): void {
   }
 }
 
+function processAnalysisEffects(analysis: PostureAnalysis, nowMs: number): void {
+  latestAnalysis = analysis;
+  updatePanel(analysis);
+
+  if (!summaryModalEl.hidden) {
+    return;
+  }
+
+  voiceCoach.update(analysis, nowMs);
+  const addedSnapshot = snapshotManager.recordFrame(
+    analysis,
+    captureCanvasDataUrl,
+    nowMs
+  );
+  if (addedSnapshot) {
+    renderSnapshotStrip();
+  }
+}
+
 function renderFrame(nowMs: number): void {
+  const rawDt = prevFrameMs === null ? 1 / 60 : (nowMs - prevFrameMs) / 1000;
+  prevFrameMs = nowMs;
+  const dtSec = Math.min(0.1, Math.max(0.01, rawDt));
+
   const isSimulated = currentMode === 'simulate';
   const useDualStage = cameraLayout === 'dual' && currentMode !== 'video';
 
@@ -1034,7 +1408,7 @@ function renderFrame(nowMs: number): void {
       }
     }
 
-    const analysis = analyzer.analyzeDual(frontLm, sideLm);
+    const analysis = analyzer.analyzeDual(frontLm, sideLm, dtSec);
 
     renderDualPoseStage(ctx!, stageWidth, stageHeight, {
       front: {
@@ -1061,7 +1435,7 @@ function renderFrame(nowMs: number): void {
       analysis,
     });
 
-    updatePanel(analysis);
+    processAnalysisEffects(analysis, nowMs);
     rafId = requestAnimationFrame(renderFrame);
     return;
   }
@@ -1082,7 +1456,7 @@ function renderFrame(nowMs: number): void {
     }
   }
 
-  const analysis = analyzer.analyze(landmarks);
+  const analysis = analyzer.analyze(landmarks, dtSec);
 
   renderPoseStage(ctx!, stageWidth, stageHeight, {
     video: activeVideo,
@@ -1092,7 +1466,7 @@ function renderFrame(nowMs: number): void {
     isSimulated,
   });
 
-  updatePanel(analysis);
+  processAnalysisEffects(analysis, nowMs);
   rafId = requestAnimationFrame(renderFrame);
 }
 
@@ -1103,6 +1477,25 @@ function wireEvents(): void {
 
   layoutTabs.single.addEventListener('click', () => setLayout('single'));
   layoutTabs.dual.addEventListener('click', () => setLayout('dual'));
+
+  btnVoice.addEventListener('click', () => {
+    voiceCoach.setEnabled(!voiceCoach.isEnabled());
+    updateVoiceButton();
+  });
+
+  exerciseSelect.addEventListener('change', () => {
+    const next = exerciseSelect.value;
+    if (isValidSelection(next)) {
+      analyzer.setSelection(next);
+    }
+  });
+
+  for (const level of ['lenient', 'standard', 'strict'] as const) {
+    strictnessBtns[level].addEventListener('click', () => {
+      analyzer.setStrictness(level);
+      updateStrictnessButtons(level);
+    });
+  }
 
   btnOverlayCamera.addEventListener('click', () => {
     void startWebcam();
@@ -1209,13 +1602,11 @@ function wireEvents(): void {
     if (cameraLayout === 'dual') {
       if (isValidDualScenario(next)) {
         currentDualScenario = next;
-        analyzer.reset();
-        simStartMs = performance.now();
+        resetSession(true);
       }
     } else if (isValidScenario(next)) {
       currentScenario = next;
-      analyzer.reset();
-      simStartMs = performance.now();
+      resetSession(true);
     }
   });
 
@@ -1235,11 +1626,50 @@ function wireEvents(): void {
   });
 
   btnReset.addEventListener('click', () => {
-    analyzer.reset();
-    if (currentMode === 'simulate') {
-      simStartMs = performance.now();
-    } else if (currentMode === 'video' && videoLoaded) {
+    resetSession(true);
+    if (currentMode === 'video' && videoLoaded) {
       videoEl.currentTime = 0;
+    }
+  });
+
+  btnEndSet.addEventListener('click', () => {
+    openSummaryModal();
+  });
+
+  btnCloseSummary.addEventListener('click', () => {
+    closeSummaryModal();
+  });
+
+  btnNewSet.addEventListener('click', () => {
+    closeSummaryModal();
+    resetSession(true);
+    if (currentMode === 'video' && videoLoaded) {
+      videoEl.currentTime = 0;
+    }
+  });
+
+  btnCloseSnapshot.addEventListener('click', () => {
+    closeSnapshotModal();
+  });
+
+  summaryModalEl.addEventListener('click', (event) => {
+    if (event.target === summaryModalEl) {
+      closeSummaryModal();
+    }
+  });
+
+  snapshotModalEl.addEventListener('click', (event) => {
+    if (event.target === snapshotModalEl) {
+      closeSnapshotModal();
+    }
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (!snapshotModalEl.hidden) {
+      closeSnapshotModal();
+    } else if (!summaryModalEl.hidden) {
+      closeSummaryModal();
     }
   });
 
@@ -1255,6 +1685,7 @@ function wireEvents(): void {
       cancelAnimationFrame(rafId);
       rafId = null;
     }
+    voiceCoach.reset();
     stopMediaPlayback();
     detector.dispose();
     sideDetector?.dispose();
@@ -1266,6 +1697,9 @@ function bootstrap(): void {
   const modeParam = params.get('mode');
   const layoutParam = params.get('layout');
   const scenarioParam = params.get('scenario');
+  const strictnessParam = params.get('strictness');
+  const exerciseParam = params.get('exercise');
+  const voiceParam = params.get('voice');
 
   if (layoutParam === 'dual' || layoutParam === 'single') {
     cameraLayout = layoutParam;
@@ -1279,6 +1713,23 @@ function bootstrap(): void {
   } else if (isValidScenario(scenarioParam)) {
     currentScenario = scenarioParam;
   }
+
+  const initialStrictness: StrictnessLevel = isValidStrictness(strictnessParam)
+    ? strictnessParam
+    : 'standard';
+  analyzer.setStrictness(initialStrictness);
+  updateStrictnessButtons(initialStrictness);
+
+  const initialSelection: ExerciseSelection = isValidSelection(exerciseParam)
+    ? exerciseParam
+    : 'auto';
+  analyzer.setSelection(initialSelection);
+  exerciseSelect.value = initialSelection;
+
+  if (voiceParam === 'off' || voiceParam === 'false') {
+    voiceCoach.setEnabled(false);
+  }
+  updateVoiceButton();
 
   populateScenarioSelect();
   syncCanvasSize();
