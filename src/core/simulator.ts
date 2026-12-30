@@ -556,7 +556,8 @@ function generateFrontPose(
   const torsoHeight = lerp(0.26, 0.24, depthS);
   const shoulderBaseY = hipBaseY - torsoHeight + breathOffset;
 
-  const tiltDeg = isUneven ? 11 * activeS : 0;
+  const tiltProgress = isShallow ? Math.min(1, activeS * 1.35) : activeS;
+  const tiltDeg = isUneven ? 18 * tiltProgress : 0;
   const tiltRad = degToRad(tiltDeg);
   const hipTiltDy = Math.tan(tiltRad) * hipHalfW;
   const shoulderTiltDy = Math.tan(tiltRad) * shoulderHalfW;

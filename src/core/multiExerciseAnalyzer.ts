@@ -259,8 +259,8 @@ function evaluateBodyLine(
   let errorBelow = 158;
   let warnBelow = 166;
   if (strictness === 'lenient') {
-    errorBelow -= 7;
-    warnBelow -= 7;
+    errorBelow -= 13;
+    warnBelow -= 13;
   } else if (strictness === 'strict') {
     errorBelow += 6;
     warnBelow += 6;
@@ -289,8 +289,8 @@ function evaluateHeadAlignment(
   let errorBelow = 142;
   let warnBelow = 154;
   if (strictness === 'lenient') {
-    errorBelow -= 8;
-    warnBelow -= 8;
+    errorBelow -= 14;
+    warnBelow -= 14;
   } else if (strictness === 'strict') {
     errorBelow += 6;
     warnBelow += 6;
@@ -331,14 +331,14 @@ function evaluateHipSymmetryCheck(
   label: string,
   source?: CheckSource
 ): PostureCheck {
-  let warnDeg = 4.5;
-  let errorDeg = 7;
+  let warnDeg = 10.5;
+  let errorDeg = 15.0;
   if (strictness === 'lenient') {
-    warnDeg += 2.5;
-    errorDeg += 2.5;
+    warnDeg = 16.0;
+    errorDeg = 22.0;
   } else if (strictness === 'strict') {
-    warnDeg -= 1.5;
-    errorDeg -= 1.5;
+    warnDeg = 7.5;
+    errorDeg = 11.0;
   }
 
   let status: CheckSeverity = 'ok';
@@ -666,7 +666,7 @@ class PushupAnalyzer {
 
   private getThresholds(strictness: StrictnessLevel) {
     if (strictness === 'lenient') {
-      return { depthOkMax: 110, depthWarnMax: 126 };
+      return { depthOkMax: 116, depthWarnMax: 132 };
     }
     if (strictness === 'strict') {
       return { depthOkMax: 92, depthWarnMax: 108 };
@@ -788,8 +788,8 @@ class PushupAnalyzer {
       let warnRatio = 1.45;
       let errorRatio = 1.65;
       if (strictness === 'lenient') {
-        warnRatio += 0.12;
-        errorRatio += 0.12;
+        warnRatio += 0.2;
+        errorRatio += 0.2;
       } else if (strictness === 'strict') {
         warnRatio -= 0.1;
         errorRatio -= 0.1;
@@ -811,8 +811,8 @@ class PushupAnalyzer {
       let warnDrift = 0.45;
       let errorDrift = 0.65;
       if (strictness === 'lenient') {
-        warnDrift += 0.1;
-        errorDrift += 0.1;
+        warnDrift += 0.18;
+        errorDrift += 0.18;
       } else if (strictness === 'strict') {
         warnDrift -= 0.08;
         errorDrift -= 0.08;
@@ -970,8 +970,8 @@ class PlankAnalyzer {
     let stackWarn = 0.25;
     let stackError = 0.4;
     if (strictness === 'lenient') {
-      stackWarn += 0.08;
-      stackError += 0.08;
+      stackWarn += 0.14;
+      stackError += 0.14;
     } else if (strictness === 'strict') {
       stackWarn -= 0.07;
       stackError -= 0.1;
@@ -1466,14 +1466,14 @@ class LungeAnalyzer {
   private getThresholds(strictness: StrictnessLevel) {
     if (strictness === 'lenient') {
       return {
-        torsoWarnDeg: 31,
-        torsoErrorDeg: 41,
-        depthOkMax: 118,
-        depthWarnMax: 134,
-        kneeOverToeWarn: 0.22,
-        kneeOverToeError: 0.36,
-        kneeCaveWarn: 0.22,
-        kneeCaveError: 0.34,
+        torsoWarnDeg: 36,
+        torsoErrorDeg: 48,
+        depthOkMax: 122,
+        depthWarnMax: 138,
+        kneeOverToeWarn: 0.26,
+        kneeOverToeError: 0.42,
+        kneeCaveWarn: 0.25,
+        kneeCaveError: 0.38,
       };
     }
     if (strictness === 'strict') {
@@ -1678,8 +1678,8 @@ function evaluateBackFlatnessCheck(
   let adjOk = okMinDeg;
   let adjWarn = warnMinDeg;
   if (strictness === 'lenient') {
-    adjOk -= 8;
-    adjWarn -= 8;
+    adjOk -= 14;
+    adjWarn -= 14;
   } else if (strictness === 'strict') {
     adjOk += 6;
     adjWarn += 6;
@@ -1723,8 +1723,8 @@ function evaluateArmSymmetryCheck(
   let warnDeg = 7;
   let errorDeg = 12;
   if (strictness === 'lenient') {
-    warnDeg += 3;
-    errorDeg += 3;
+    warnDeg += 6;
+    errorDeg += 7;
   } else if (strictness === 'strict') {
     warnDeg -= 2;
     errorDeg -= 2;
@@ -2041,10 +2041,10 @@ class RdlAnalyzer {
   private getThresholds(strictness: StrictnessLevel) {
     if (strictness === 'lenient') {
       return {
-        depthOkMax: 123,
-        depthWarnMax: 140,
-        kneeWarnBelow: 138,
-        kneeErrorBelow: 124,
+        depthOkMax: 128,
+        depthWarnMax: 142,
+        kneeWarnBelow: 132,
+        kneeErrorBelow: 118,
       };
     }
     if (strictness === 'strict') {
@@ -2472,12 +2472,12 @@ class GluteBridgeAnalyzer {
   private getThresholds(strictness: StrictnessLevel) {
     if (strictness === 'lenient') {
       return {
-        extOkMin: 158,
-        extWarnMin: 146,
-        archWarnAbove: 0.055,
-        archErrorAbove: 0.075,
-        kneeWarnRatio: 0.72,
-        kneeErrorRatio: 0.62,
+        extOkMin: 154,
+        extWarnMin: 142,
+        archWarnAbove: 0.065,
+        archErrorAbove: 0.09,
+        kneeWarnRatio: 0.68,
+        kneeErrorRatio: 0.56,
       };
     }
     if (strictness === 'strict') {
@@ -2875,12 +2875,12 @@ class BentOverRowAnalyzer {
   private getThresholds(strictness: StrictnessLevel) {
     if (strictness === 'lenient') {
       return {
-        uprightErrorDeg: 20,
-        uprightWarnDeg: 26,
-        horizSoftWarnDeg: 72,
-        horizWarnDeg: 78,
-        pullOkMax: 106,
-        pullWarnMax: 123,
+        uprightErrorDeg: 14,
+        uprightWarnDeg: 21,
+        horizSoftWarnDeg: 76,
+        horizWarnDeg: 84,
+        pullOkMax: 112,
+        pullWarnMax: 128,
       };
     }
     if (strictness === 'strict') {
@@ -3300,10 +3300,10 @@ class OverheadPressAnalyzer {
   private getThresholds(strictness: StrictnessLevel) {
     if (strictness === 'lenient') {
       return {
-        lockOkMin: 150,
-        lockWarnMin: 136,
-        leanWarnDeg: 16,
-        leanErrorDeg: 23,
+        lockOkMin: 144,
+        lockWarnMin: 130,
+        leanWarnDeg: 20,
+        leanErrorDeg: 28,
       };
     }
     if (strictness === 'strict') {
@@ -3811,16 +3811,16 @@ class LateralRaiseAnalyzer {
   private getThresholds(strictness: StrictnessLevel) {
     if (strictness === 'lenient') {
       return {
-        raiseOkMin: 68,
-        raiseErrorBelow: 62,
-        raiseWarnAbove: 118,
-        leanWarnDeg: 18,
-        leanErrorDeg: 24,
-        elbowWarnBelow: 108,
-        shrugWarnRatio: 0.21,
-        shrugErrorRatio: 0.17,
-        tiltWarnDeg: 10,
-        tiltErrorDeg: 15,
+        raiseOkMin: 62,
+        raiseErrorBelow: 54,
+        raiseWarnAbove: 126,
+        leanWarnDeg: 23,
+        leanErrorDeg: 32,
+        elbowWarnBelow: 100,
+        shrugWarnRatio: 0.18,
+        shrugErrorRatio: 0.13,
+        tiltWarnDeg: 13,
+        tiltErrorDeg: 20,
       };
     }
     if (strictness === 'strict') {
@@ -4258,12 +4258,12 @@ class BicepCurlAnalyzer {
   private getThresholds(strictness: StrictnessLevel) {
     if (strictness === 'lenient') {
       return {
-        curlOkMax: 76,
-        curlWarnMax: 96,
-        pinWarnDeg: 19,
-        pinErrorDeg: 27,
-        leanWarnDeg: 18,
-        leanErrorDeg: 24,
+        curlOkMax: 82,
+        curlWarnMax: 104,
+        pinWarnDeg: 24,
+        pinErrorDeg: 33,
+        leanWarnDeg: 23,
+        leanErrorDeg: 32,
       };
     }
     if (strictness === 'strict') {

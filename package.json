@@ -6,6 +6,7 @@
   "scripts": {
     "setup:assets": "node scripts/setup-assets.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/setup-assets.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

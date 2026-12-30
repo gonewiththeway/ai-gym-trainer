@@ -434,6 +434,52 @@ describe('Simulator scenarios', () => {
     expect(shallowRaw[shallowRaw.length - 1].goodRepCount).toBe(0);
     expect(shallowRaw[shallowRaw.length - 1].lastRepVerdict).toBe('needs-fix');
   });
+
+  it('does not trigger hip-level warning or error for a realistic 8° camera/hip tilt in standard or lenient mode', () => {
+    const tiltRad = (8 * Math.PI) / 180;
+    const pose8Deg = generateDualSimulatedPose('dual-good-squat', 1.5).front.map(
+      (lm) => ({ ...lm })
+    );
+    const hipHalfW =
+      Math.abs(
+        pose8Deg[POSE_LANDMARKS.LEFT_HIP].x -
+          pose8Deg[POSE_LANDMARKS.RIGHT_HIP].x
+      ) / 2;
+    const hipTiltDy = Math.tan(tiltRad) * hipHalfW;
+    pose8Deg[POSE_LANDMARKS.LEFT_HIP].y += hipTiltDy;
+    pose8Deg[POSE_LANDMARKS.RIGHT_HIP].y -= hipTiltDy;
+
+    const shoulderHalfW =
+      Math.abs(
+        pose8Deg[POSE_LANDMARKS.LEFT_SHOULDER].x -
+          pose8Deg[POSE_LANDMARKS.RIGHT_SHOULDER].x
+      ) / 2;
+    const shoulderTiltDy = Math.tan(tiltRad) * shoulderHalfW;
+    pose8Deg[POSE_LANDMARKS.LEFT_SHOULDER].y += shoulderTiltDy;
+    pose8Deg[POSE_LANDMARKS.RIGHT_SHOULDER].y -= shoulderTiltDy;
+
+    for (const strictness of ['standard', 'lenient'] as const) {
+      const analyzer = new SquatPostureAnalyzer({
+        smoothingAlpha: 1,
+        strictness,
+      });
+      const res = analyzer.analyze(pose8Deg);
+      expect(res.metrics.hipTiltDeg).toBeCloseTo(8, 1);
+      const hipCheck = res.checks.find((c) => c.id === 'hip-symmetry');
+      expect(hipCheck?.status).toBe('ok');
+      expect(res.status).toBe('good');
+    }
+
+    // Strict mode (warn > 7.5°) should flag 8° tilt as a warning
+    const strictAnalyzer = new SquatPostureAnalyzer({
+      smoothingAlpha: 1,
+      strictness: 'strict',
+    });
+    const strictRes = strictAnalyzer.analyze(pose8Deg);
+    expect(strictRes.checks.find((c) => c.id === 'hip-symmetry')?.status).toBe(
+      'warn'
+    );
+  });
 });
 
 describe('Dual-Camera Fusion (analyzeDual)', () => {

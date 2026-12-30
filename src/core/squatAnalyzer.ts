@@ -640,16 +640,16 @@ export class SquatPostureAnalyzer {
   private getThresholds() {
     if (this.strictness === 'lenient') {
       return {
-        torsoWarnDeg: 47,
-        torsoErrorDeg: 55,
-        depthDescendDeg: 120,
-        depthOkDeg: 118,
-        depthWarnDeg: 132,
-        depthRepShallowDeg: 128,
-        kneeWidthWarn: 0.82,
-        kneeWidthError: 0.72,
-        hipTiltWarnDeg: 7.0,
-        hipTiltErrorDeg: 9.5,
+        torsoWarnDeg: 52,
+        torsoErrorDeg: 62,
+        depthDescendDeg: 126,
+        depthOkDeg: 124,
+        depthWarnDeg: 138,
+        depthRepShallowDeg: 134,
+        kneeWidthWarn: 0.78,
+        kneeWidthError: 0.66,
+        hipTiltWarnDeg: 16.0,
+        hipTiltErrorDeg: 22.0,
       };
     }
     if (this.strictness === 'strict') {
@@ -660,10 +660,10 @@ export class SquatPostureAnalyzer {
         depthOkDeg: 100,
         depthWarnDeg: 114,
         depthRepShallowDeg: 110,
-        kneeWidthWarn: 0.93,
+        kneeWidthWarn: 0.92,
         kneeWidthError: 0.83,
-        hipTiltWarnDeg: 3.0,
-        hipTiltErrorDeg: 5.5,
+        hipTiltWarnDeg: 7.5,
+        hipTiltErrorDeg: 11.0,
       };
     }
     return {
@@ -675,8 +675,8 @@ export class SquatPostureAnalyzer {
       depthRepShallowDeg: 118,
       kneeWidthWarn: 0.88,
       kneeWidthError: 0.78,
-      hipTiltWarnDeg: 4.5,
-      hipTiltErrorDeg: 7,
+      hipTiltWarnDeg: 10.5,
+      hipTiltErrorDeg: 15.0,
     };
   }
 

@@ -311,6 +311,74 @@ body {
   flex-wrap: wrap;
 }
 
+.continuity-tip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.btn-tip {
+  font-size: 12.5px;
+  padding: 0 10px;
+}
+
+.btn-tip[aria-expanded="true"] {
+  background-color: var(--bg-panel-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.continuity-tip-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 45;
+  width: min(320px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-panel-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.52);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.48;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+}
+
+.continuity-tip-wrap.is-open .continuity-tip-popover,
+.continuity-tip-wrap:not(.is-dismissed):hover .continuity-tip-popover,
+.continuity-tip-wrap:not(.is-dismissed):focus-within .continuity-tip-popover {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.continuity-tip-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.continuity-tip-body {
+  margin: 0 0 6px;
+}
+
+.continuity-tip-body:last-child {
+  margin-bottom: 0;
+}
+
+.continuity-tip-body strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .layout-toggle {
   display: inline-flex;
   align-items: center;

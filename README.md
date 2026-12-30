@@ -35,6 +35,17 @@ npm run dev
 
 Open the local URL printed by Vite (default `http://127.0.0.1:5173`) in Chrome or Safari on your Mac.
 
+### iPhone Continuity Camera Tip (Dual-Camera Mode)
+Sign both your Mac and iPhone into the same Apple ID with Wi-Fi and Bluetooth enabled, and lock your iPhone screen mounted sideways. If your iPhone doesn't appear in the camera list, connect it to your Mac with a USB cable, click **Refresh**, then disconnect the cable — it will continue working wirelessly.
+
+## Deploy to Vercel (Free)
+
+Connect this GitHub repository to Vercel (free Hobby plan). `npm run build` automatically runs `prebuild` (`scripts/setup-assets.mjs`) to bundle the MediaPipe WASM runtime and `pose_landmarker_lite.task` model into `dist/`. All video processing, voice coaching, rep history, and custom programs still run 100% locally in the browser with zero server uploads.
+
 ## Development & Verification
 
 See [RUNBOOK.md](RUNBOOK.md) for exact build, typecheck, and test commands, and [CHECKPOINT.md](CHECKPOINT.md) / [LEDGER.md](LEDGER.md) for current project state.
+
+## License
+
+Released under the [MIT License](LICENSE). Uses Google MediaPipe Pose Landmarker (`@mediapipe/tasks-vision`) and TypeScript (Apache-2.0), plus Vite and Vitest (MIT).

@@ -171,6 +171,9 @@ const sideCameraGroup = getEl<HTMLDivElement>('side-camera-group');
 const cameraSideSelect = getEl<HTMLSelectElement>('camera-side-select');
 const btnSwapCameras = getEl<HTMLButtonElement>('btn-swap-cameras');
 const btnRefreshCameras = getEl<HTMLButtonElement>('btn-refresh-cameras');
+const continuityTipWrap = getEl<HTMLDivElement>('continuity-tip-wrap');
+const btnContinuityTip = getEl<HTMLButtonElement>('btn-continuity-tip');
+const continuityTipPopover = getEl<HTMLDivElement>('continuity-tip-popover');
 const scenarioSelect = getEl<HTMLSelectElement>('scenario-select');
 const videoUpload = getEl<HTMLInputElement>('video-upload');
 const videoFilename = getEl<HTMLSpanElement>('video-filename');
@@ -277,9 +280,12 @@ let mirrorByMode: Record<InputMode, boolean> = {
   video: false,
 };
 
+const DEFAULT_SIDE_CAMERA_MESSAGE =
+  'Waiting for iPhone Side Camera... iPhone not listed? Plug in via USB cable, click Refresh, then unplug.';
+
 let mediaStream: MediaStream | null = null;
 let sideMediaStream: MediaStream | null = null;
-let sideCameraMessage = 'Waiting for iPhone Side Camera...';
+let sideCameraMessage = DEFAULT_SIDE_CAMERA_MESSAGE;
 let hasMultipleCameras = false;
 let userSelectedCameras = false;
 let videoObjectUrl: string | null = null;
@@ -1481,6 +1487,9 @@ function updateControlsVisibility(): void {
     isDual ? 'Select front camera' : 'Select camera'
   );
   sideCameraGroup.hidden = !isDual;
+  if (!isDual || currentMode !== 'webcam') {
+    setContinuityTipOpen(false, false);
+  }
 
   btnOverlayCamera.textContent = isDual ? 'Start Dual Cameras' : 'Start Mac Camera';
 
@@ -1500,7 +1509,14 @@ function updateControlsVisibility(): void {
   updateMirrorButton();
 }
 
-function stopSideStream(message = 'Waiting for iPhone Side Camera...'): void {
+function setContinuityTipOpen(open: boolean, dismissed = false): void {
+  continuityTipWrap.classList.toggle('is-open', open);
+  continuityTipWrap.classList.toggle('is-dismissed', !open && dismissed);
+  btnContinuityTip.setAttribute('aria-expanded', String(open));
+  continuityTipPopover.setAttribute('aria-hidden', String(!open));
+}
+
+function stopSideStream(message = DEFAULT_SIDE_CAMERA_MESSAGE): void {
   if (sideMediaStream) {
     for (const track of sideMediaStream.getTracks()) {
       track.stop();
@@ -1795,7 +1811,7 @@ async function startWebcam(): Promise<void> {
         await openSideCameraStream(sideId);
       } else {
         stopSideStream(
-          'Connect iPhone (Continuity Camera) and click Refresh to add Side View'
+          'Connect iPhone (Continuity Camera) and click Refresh to add Side View. iPhone not listed? Plug in via USB cable, click Refresh, then unplug.'
         );
       }
     }
@@ -2204,6 +2220,37 @@ function wireEvents(): void {
     })();
   });
 
+  btnContinuityTip.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const isOpen = continuityTipWrap.classList.contains('is-open');
+    if (isOpen) {
+      setContinuityTipOpen(false, true);
+      btnContinuityTip.blur();
+    } else {
+      setContinuityTipOpen(true, false);
+    }
+  });
+
+  continuityTipWrap.addEventListener('mouseleave', () => {
+    continuityTipWrap.classList.remove('is-dismissed');
+  });
+
+  continuityTipWrap.addEventListener('focusout', (event) => {
+    const nextTarget = event.relatedTarget as Node | null;
+    if (!nextTarget || !continuityTipWrap.contains(nextTarget)) {
+      continuityTipWrap.classList.remove('is-dismissed');
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    if (
+      continuityTipWrap.classList.contains('is-open') &&
+      !continuityTipWrap.contains(event.target as Node)
+    ) {
+      setContinuityTipOpen(false, false);
+    }
+  });
+
   const handleDeviceChange = () => {
     void refreshCameraList().then(() => {
       updateControlsVisibility();
@@ -2390,6 +2437,15 @@ function wireEvents(): void {
       closeHistoryModal();
     } else if (!programsModalEl.hidden) {
       closeProgramsModal();
+    } else if (
+      continuityTipWrap.classList.contains('is-open') ||
+      continuityTipWrap.matches(':hover') ||
+      continuityTipWrap.matches(':focus-within')
+    ) {
+      setContinuityTipOpen(false, true);
+      if (continuityTipWrap.contains(document.activeElement)) {
+        (document.activeElement as HTMLElement).blur();
+      }
     }
   });
 
