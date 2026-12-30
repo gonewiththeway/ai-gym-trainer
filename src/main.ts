@@ -1,3 +1,8 @@
+import {
+  EXERCISE_BY_ID,
+  getExerciseMeta,
+  getExercisesByBodyPart,
+} from './core/exerciseCatalog';
 import { MultiExercisePostureAnalyzer } from './core/multiExerciseAnalyzer';
 import {
   DUAL_SIMULATOR_SCENARIOS,
@@ -9,15 +14,28 @@ import type {
   BadRepSnapshot,
   CameraView,
   DualSimulatorScenarioId,
+  ExerciseProgram,
   ExerciseSelection,
   NormalizedLandmark,
   PostureAnalysis,
   PostureCheck,
   PostureStatus,
+  ProgramStep,
+  SetSummaryData,
   SimulatorScenarioId,
   SquatPhase,
   StrictnessLevel,
+  TrackableExercise,
 } from './core/types';
+import {
+  clearWorkoutHistory,
+  deleteCustomProgram,
+  deleteWorkoutSet,
+  loadPrograms,
+  loadWorkoutHistory,
+  saveCustomProgram,
+  saveWorkoutSet,
+} from './storage/localStore';
 import { renderDualPoseStage, renderPoseStage } from './ui/skeletonRenderer';
 import { BadRepSnapshotManager } from './ui/snapshotManager';
 import { LocalVoiceCoach } from './ui/voiceCoach';
@@ -25,6 +43,12 @@ import { LocalPoseDetector } from './vision/poseDetector';
 
 type InputMode = 'webcam' | 'simulate' | 'video';
 type CameraLayout = 'single' | 'dual';
+
+interface ActiveProgramState {
+  program: ExerciseProgram;
+  stepIndex: number;
+  setIndex: number;
+}
 
 interface CheckRowRefs {
   item: HTMLLIElement;
@@ -120,6 +144,8 @@ const layoutTabs: Record<CameraLayout, HTMLButtonElement> = {
   dual: getEl<HTMLButtonElement>('layout-dual'),
 };
 
+const btnPrograms = getEl<HTMLButtonElement>('btn-programs');
+const btnHistory = getEl<HTMLButtonElement>('btn-history');
 const btnVoice = getEl<HTMLButtonElement>('btn-voice');
 
 const stageFrame = getEl<HTMLDivElement>('stage-frame');
@@ -151,6 +177,12 @@ const videoFilename = getEl<HTMLSpanElement>('video-filename');
 const btnMirror = getEl<HTMLButtonElement>('btn-mirror');
 const btnReset = getEl<HTMLButtonElement>('btn-reset');
 
+const programRunnerBar = getEl<HTMLElement>('program-runner-bar');
+const programRunnerTitleEl = getEl<HTMLSpanElement>('program-runner-title');
+const programRunnerStepEl = getEl<HTMLSpanElement>('program-runner-step');
+const btnProgramNext = getEl<HTMLButtonElement>('btn-program-next');
+const btnProgramExit = getEl<HTMLButtonElement>('btn-program-exit');
+
 const exerciseLabelEl = getEl<HTMLDivElement>('exercise-label');
 const exerciseSelect = getEl<HTMLSelectElement>('exercise-select');
 const strictnessBtns: Record<StrictnessLevel, HTMLButtonElement> = {
@@ -172,6 +204,7 @@ const repGoodEl = getEl<HTMLSpanElement>('rep-good');
 const repGoodLabelEl = getEl<HTMLSpanElement>('rep-good-label');
 const repLastVerdictEl = getEl<HTMLSpanElement>('rep-last-verdict');
 const btnEndSet = getEl<HTMLButtonElement>('btn-end-set');
+const repHistoryStripEl = getEl<HTMLDivElement>('rep-history-strip');
 const snapshotStripEl = getEl<HTMLDivElement>('snapshot-strip');
 
 const summaryModalEl = getEl<HTMLDivElement>('summary-modal');
@@ -181,16 +214,38 @@ const summaryRepsEl = getEl<HTMLSpanElement>('summary-reps');
 const summaryRepsLabelEl = getEl<HTMLSpanElement>('summary-reps-label');
 const summaryDurationEl = getEl<HTMLSpanElement>('summary-duration');
 const summaryFixesListEl = getEl<HTMLUListElement>('summary-fixes-list');
+const summaryReplogListEl = getEl<HTMLUListElement>('summary-replog-list');
 const summarySnapshotsSectionEl = getEl<HTMLDivElement>('summary-snapshots-section');
 const summarySnapshotsGridEl = getEl<HTMLDivElement>('summary-snapshots-grid');
 const btnCloseSummary = getEl<HTMLButtonElement>('btn-close-summary');
 const btnNewSet = getEl<HTMLButtonElement>('btn-new-set');
+
+const historyModalEl = getEl<HTMLDivElement>('history-modal');
+const historyListEl = getEl<HTMLDivElement>('history-list');
+const btnClearHistory = getEl<HTMLButtonElement>('btn-clear-history');
+const btnCloseHistory = getEl<HTMLButtonElement>('btn-close-history');
+
+const programsModalEl = getEl<HTMLDivElement>('programs-modal');
+const programsListEl = getEl<HTMLDivElement>('programs-list');
+const btnClosePrograms = getEl<HTMLButtonElement>('btn-close-programs');
+const programBuilderForm = getEl<HTMLFormElement>('program-builder-form');
+const progNameInput = getEl<HTMLInputElement>('prog-name-input');
+const progDescInput = getEl<HTMLInputElement>('prog-desc-input');
+const progStepExerciseSelect = getEl<HTMLSelectElement>('prog-step-exercise');
+const progStepSetsInput = getEl<HTMLInputElement>('prog-step-sets');
+const progStepTargetLabel = getEl<HTMLSpanElement>('prog-step-target-label');
+const progStepTargetInput = getEl<HTMLInputElement>('prog-step-target');
+const btnAddProgStep = getEl<HTMLButtonElement>('btn-add-prog-step');
+const progStepsListEl = getEl<HTMLUListElement>('prog-steps-list');
+const progBuilderErrorEl = getEl<HTMLParagraphElement>('prog-builder-error');
 
 const snapshotModalEl = getEl<HTMLDivElement>('snapshot-modal');
 const snapshotModalTitleEl = getEl<HTMLHeadingElement>('snapshot-modal-title');
 const snapshotModalImgEl = getEl<HTMLImageElement>('snapshot-modal-img');
 const snapshotModalIssuesEl = getEl<HTMLUListElement>('snapshot-modal-issues');
 const btnCloseSnapshot = getEl<HTMLButtonElement>('btn-close-snapshot');
+
+const appToastEl = getEl<HTMLDivElement>('app-toast');
 
 const ctx = stageCanvas.getContext('2d');
 if (!ctx) {
@@ -236,6 +291,11 @@ let prevFrameMs: number | null = null;
 let latestAnalysis: PostureAnalysis | null = null;
 let rafId: number | null = null;
 
+let activeProgram: ActiveProgramState | null = null;
+let draftSteps: ProgramStep[] = [];
+let draftStepSeq = 1;
+let toastTimerId: number | null = null;
+
 let stageWidth = 800;
 let stageHeight = 560;
 
@@ -254,6 +314,7 @@ let prevRepTotalLabel = '';
 let prevRepGoodLabel = '';
 let prevLastRepVerdict = '';
 let prevLastRepIssues = '';
+let prevRepHistoryCount = -1;
 const checkRowMap = new Map<string, CheckRowRefs>();
 
 function isValidScenario(id: string | null): id is SimulatorScenarioId {
@@ -437,13 +498,53 @@ function isValidStrictness(val: string | null): val is StrictnessLevel {
 }
 
 function isValidSelection(val: string | null): val is ExerciseSelection {
-  return (
-    val === 'auto' ||
-    val === 'squat' ||
-    val === 'pushup' ||
-    val === 'plank' ||
-    val === 'lunge'
-  );
+  return val === 'auto' || Boolean(val && val in EXERCISE_BY_ID);
+}
+
+function populateExerciseSelect(
+  selectEl: HTMLSelectElement,
+  includeAuto: boolean
+): void {
+  const prevValue = selectEl.value;
+  selectEl.innerHTML = '';
+
+  if (includeAuto) {
+    const autoOpt = document.createElement('option');
+    autoOpt.value = 'auto';
+    autoOpt.textContent = 'Auto-Detect (Smart)';
+    selectEl.appendChild(autoOpt);
+  }
+
+  for (const group of getExercisesByBodyPart()) {
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = group.bodyPart;
+    for (const ex of group.exercises) {
+      const opt = document.createElement('option');
+      opt.value = ex.id;
+      opt.textContent = ex.name;
+      optgroup.appendChild(opt);
+    }
+    selectEl.appendChild(optgroup);
+  }
+
+  if (
+    prevValue &&
+    Array.from(selectEl.options).some((opt) => opt.value === prevValue)
+  ) {
+    selectEl.value = prevValue;
+  }
+}
+
+function showToast(message: string): void {
+  appToastEl.textContent = message;
+  appToastEl.hidden = false;
+  if (toastTimerId !== null) {
+    window.clearTimeout(toastTimerId);
+  }
+  toastTimerId = window.setTimeout(() => {
+    appToastEl.hidden = true;
+    toastTimerId = null;
+  }, 2600);
 }
 
 function updateVoiceButton(): void {
@@ -472,6 +573,21 @@ function formatDuration(seconds: number): string {
 
 function formatHoldTime(seconds: number): string {
   return `${Math.max(0, seconds).toFixed(1)}s`;
+}
+
+function formatSavedDate(iso: string): string {
+  try {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    return new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(date);
+  } catch {
+    return iso;
+  }
 }
 
 function captureCanvasDataUrl(): string {
@@ -546,7 +662,41 @@ function renderSnapshotStrip(): void {
   }
 }
 
-function openSummaryModal(): void {
+function renderRepHistoryStrip(): void {
+  const repLog = snapshotManager.getRepLog();
+  if (repLog.length === prevRepHistoryCount) {
+    return;
+  }
+  prevRepHistoryCount = repLog.length;
+  repHistoryStripEl.innerHTML = '';
+
+  if (repLog.length === 0) {
+    repHistoryStripEl.hidden = true;
+    return;
+  }
+
+  repHistoryStripEl.hidden = false;
+
+  const label = document.createElement('span');
+  label.className = 'rep-history-label';
+  label.textContent = 'Reps:';
+  repHistoryStripEl.appendChild(label);
+
+  const recentReps = repLog.slice(-8);
+  for (const rep of recentReps) {
+    const pill = document.createElement('span');
+    pill.className = 'rep-pill';
+    pill.dataset.verdict = rep.verdict;
+    pill.textContent = `R${rep.repNumber} ${rep.verdict === 'good' ? '✓' : '✗'}`;
+    pill.title =
+      rep.verdict === 'good'
+        ? `${rep.exerciseName} Rep #${rep.repNumber}: Good form`
+        : `${rep.exerciseName} Rep #${rep.repNumber}: ${rep.issues.join(', ') || 'Needs fix'}`;
+    repHistoryStripEl.appendChild(pill);
+  }
+}
+
+function buildCurrentSummary(): SetSummaryData {
   const analysis: PostureAnalysis = latestAnalysis ?? {
     exercise: 'none',
     exerciseLabel: 'Ready',
@@ -570,7 +720,37 @@ function openSummaryModal(): void {
     lastRepIssues: [],
   };
 
-  const summary = snapshotManager.buildSummary(analysis, performance.now());
+  return snapshotManager.buildSummary(analysis, performance.now());
+}
+
+function persistSummaryToHistory(summary: SetSummaryData): boolean {
+  if (summary.totalReps === 0 && summary.holdSeconds < 2) {
+    return false;
+  }
+
+  saveWorkoutSet({
+    ...(activeProgram
+      ? {
+          programId: activeProgram.program.id,
+          programName: activeProgram.program.name,
+        }
+      : {}),
+    exercises: summary.exercises,
+    durationSec: summary.durationSec,
+    totalReps: summary.totalReps,
+    goodReps: summary.goodReps,
+    holdSeconds: summary.holdSeconds,
+    goodHoldSeconds: summary.goodHoldSeconds,
+    goodFormPct: summary.goodFormPct,
+    topFixes: summary.topFixes,
+    repLog: summary.repLog,
+  });
+
+  return true;
+}
+
+function openSummaryModal(): void {
+  const summary = buildCurrentSummary();
 
   summaryExercisesEl.innerHTML = '';
   const exerciseNames =
@@ -617,6 +797,40 @@ function openSummaryModal(): void {
     }
   }
 
+  summaryReplogListEl.innerHTML = '';
+  if (summary.repLog.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'summary-replog-empty';
+    empty.textContent =
+      summary.holdSeconds > 0
+        ? `Plank hold: ${formatHoldTime(summary.goodHoldSeconds)} / ${formatHoldTime(summary.holdSeconds)} good alignment.`
+        : 'No completed reps recorded in this set yet.';
+    summaryReplogListEl.appendChild(empty);
+  } else {
+    for (const rep of summary.repLog) {
+      const li = document.createElement('li');
+      li.className = 'summary-replog-item';
+      li.dataset.verdict = rep.verdict;
+
+      const textSpan = document.createElement('span');
+      if (rep.verdict === 'good') {
+        textSpan.textContent = `Rep #${rep.repNumber} · ${rep.exerciseName} · Good`;
+      } else {
+        const issueText =
+          rep.issues.length > 0 ? rep.issues.join(', ') : 'Form issue';
+        textSpan.textContent = `Rep #${rep.repNumber} · ${rep.exerciseName} · Fix: ${issueText}`;
+      }
+
+      const badge = document.createElement('span');
+      badge.className = 'summary-replog-badge';
+      badge.textContent = rep.verdict === 'good' ? '✓ Good' : '✗ Fix';
+
+      li.appendChild(textSpan);
+      li.appendChild(badge);
+      summaryReplogListEl.appendChild(li);
+    }
+  }
+
   summarySnapshotsGridEl.innerHTML = '';
   if (summary.snapshots.length === 0) {
     summarySnapshotsSectionEl.hidden = true;
@@ -653,10 +867,400 @@ function closeSummaryModal(): void {
   summaryModalEl.hidden = true;
 }
 
+function renderHistoryList(): void {
+  const history = loadWorkoutHistory();
+  historyListEl.innerHTML = '';
+  btnClearHistory.disabled = history.length === 0;
+
+  if (history.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'history-empty';
+    empty.textContent =
+      'No saved sets yet. Complete a set and click "Save & New Set" or "Save Set → Next" to log workouts locally.';
+    historyListEl.appendChild(empty);
+    return;
+  }
+
+  for (const record of history) {
+    const item = document.createElement('article');
+    item.className = 'history-item';
+
+    const top = document.createElement('div');
+    top.className = 'history-item-top';
+
+    const meta = document.createElement('div');
+    meta.className = 'history-item-meta';
+
+    const dateSpan = document.createElement('span');
+    dateSpan.className = 'history-date';
+    dateSpan.textContent = formatSavedDate(record.savedAtIso);
+    meta.appendChild(dateSpan);
+
+    if (record.programName) {
+      const progBadge = document.createElement('span');
+      progBadge.className = 'history-program-badge';
+      progBadge.textContent = record.programName;
+      meta.appendChild(progBadge);
+    }
+
+    for (const exName of record.exercises) {
+      const pill = document.createElement('span');
+      pill.className = 'meta-badge';
+      pill.textContent = exName;
+      meta.appendChild(pill);
+    }
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'btn btn-ghost btn-xs btn-danger-ghost';
+    deleteBtn.textContent = 'Delete';
+    deleteBtn.addEventListener('click', () => {
+      deleteWorkoutSet(record.id);
+      renderHistoryList();
+    });
+
+    top.appendChild(meta);
+    top.appendChild(deleteBtn);
+    item.appendChild(top);
+
+    const statsRow = document.createElement('div');
+    statsRow.className = 'history-stats-row';
+
+    const formStat = document.createElement('span');
+    const formPctStrong = document.createElement('span');
+    formPctStrong.className = 'history-stat-good';
+    formPctStrong.textContent = `${record.goodFormPct}%`;
+    formStat.appendChild(formPctStrong);
+    formStat.append(' Good Form');
+    statsRow.appendChild(formStat);
+
+    const volumeStat = document.createElement('span');
+    const volStrong = document.createElement('span');
+    volStrong.className = 'history-stat-strong';
+    if (record.totalReps === 0 && record.holdSeconds > 0) {
+      volStrong.textContent = `${formatHoldTime(record.goodHoldSeconds)} / ${formatHoldTime(record.holdSeconds)}`;
+      volumeStat.appendChild(volStrong);
+      volumeStat.append(' hold');
+    } else {
+      volStrong.textContent = `${record.goodReps} / ${record.totalReps}`;
+      volumeStat.appendChild(volStrong);
+      volumeStat.append(' reps');
+    }
+    statsRow.appendChild(volumeStat);
+
+    const durStat = document.createElement('span');
+    durStat.textContent = formatDuration(record.durationSec);
+    statsRow.appendChild(durStat);
+
+    item.appendChild(statsRow);
+
+    if (record.topFixes.length > 0) {
+      const fixesLine = document.createElement('div');
+      fixesLine.className = 'history-fixes-line';
+      fixesLine.textContent = `Top fixes: ${record.topFixes
+        .map((f) => `${f.issue} (${f.count}×)`)
+        .join(' · ')}`;
+      item.appendChild(fixesLine);
+    }
+
+    if (record.repLog.length > 0) {
+      const details = document.createElement('details');
+      details.className = 'history-replog-details';
+
+      const summaryEl = document.createElement('summary');
+      summaryEl.textContent = `Rep-by-rep log (${record.repLog.length} ${record.repLog.length === 1 ? 'rep' : 'reps'})`;
+      details.appendChild(summaryEl);
+
+      const pillsWrap = document.createElement('div');
+      pillsWrap.className = 'history-replog-pills';
+      for (const rep of record.repLog) {
+        const pill = document.createElement('span');
+        pill.className = 'rep-pill';
+        pill.dataset.verdict = rep.verdict;
+        pill.textContent = `R${rep.repNumber} ${rep.verdict === 'good' ? '✓' : '✗'}`;
+        pill.title =
+          rep.verdict === 'good'
+            ? `${rep.exerciseName} Rep #${rep.repNumber}: Good`
+            : `${rep.exerciseName} Rep #${rep.repNumber}: ${rep.issues.join(', ') || 'Needs fix'}`;
+        pillsWrap.appendChild(pill);
+      }
+      details.appendChild(pillsWrap);
+
+      const listEl = document.createElement('ul');
+      listEl.className = 'history-replog-detail-list';
+      for (const rep of record.repLog) {
+        const li = document.createElement('li');
+        li.className = 'history-replog-detail-item';
+        li.textContent =
+          rep.verdict === 'good'
+            ? `Rep #${rep.repNumber} · ${rep.exerciseName} · Good`
+            : `Rep #${rep.repNumber} · ${rep.exerciseName} · Fix: ${rep.issues.join(', ') || 'Form issue'}`;
+        listEl.appendChild(li);
+      }
+      details.appendChild(listEl);
+
+      item.appendChild(details);
+    }
+
+    historyListEl.appendChild(item);
+  }
+}
+
+function openHistoryModal(): void {
+  renderHistoryList();
+  historyModalEl.hidden = false;
+}
+
+function closeHistoryModal(): void {
+  historyModalEl.hidden = true;
+}
+
+function formatStepTargetLabel(step: ProgramStep): string {
+  const meta = getExerciseMeta(step.exercise);
+  if (meta.isHold || (step.targetHoldSec !== undefined && step.targetReps === 0)) {
+    const secs = step.targetHoldSec ?? meta.defaultHoldSec ?? 30;
+    return `${meta.name} ${step.sets}×${secs}s`;
+  }
+  return `${meta.name} ${step.sets}×${step.targetReps}`;
+}
+
+function syncBuilderStepDefaults(): void {
+  const ex = progStepExerciseSelect.value as TrackableExercise;
+  const meta = EXERCISE_BY_ID[ex];
+  if (!meta) return;
+  if (meta.isHold) {
+    progStepTargetLabel.textContent = 'Sec';
+    progStepTargetInput.value = String(meta.defaultHoldSec ?? 30);
+    progStepTargetInput.min = '5';
+  } else {
+    progStepTargetLabel.textContent = 'Reps';
+    progStepTargetInput.value = String(meta.defaultReps || 10);
+    progStepTargetInput.min = '1';
+  }
+}
+
+function renderDraftSteps(): void {
+  progStepsListEl.innerHTML = '';
+  if (draftSteps.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'prog-steps-empty';
+    empty.textContent = 'No exercises added yet. Add 1 or more exercises above.';
+    progStepsListEl.appendChild(empty);
+    return;
+  }
+
+  draftSteps.forEach((step, idx) => {
+    const li = document.createElement('li');
+    li.className = 'prog-step-item';
+
+    const label = document.createElement('span');
+    label.textContent = `${idx + 1}. ${formatStepTargetLabel(step)}`;
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn btn-ghost btn-xs btn-danger-ghost';
+    removeBtn.textContent = 'Remove';
+    removeBtn.addEventListener('click', () => {
+      draftSteps = draftSteps.filter((s) => s.id !== step.id);
+      renderDraftSteps();
+    });
+
+    li.appendChild(label);
+    li.appendChild(removeBtn);
+    progStepsListEl.appendChild(li);
+  });
+}
+
+function renderProgramsList(): void {
+  const programs = loadPrograms();
+  programsListEl.innerHTML = '';
+
+  for (const program of programs) {
+    const card = document.createElement('article');
+    card.className = 'program-card';
+
+    const top = document.createElement('div');
+    top.className = 'program-card-top';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'program-card-title-wrap';
+
+    const title = document.createElement('h4');
+    title.className = 'program-card-title';
+    title.textContent = program.name;
+    titleWrap.appendChild(title);
+
+    const badge = document.createElement('span');
+    badge.className = program.isBuiltIn
+      ? 'program-badge'
+      : 'program-badge program-badge-custom';
+    badge.textContent = program.isBuiltIn ? 'Starter' : 'Custom';
+    titleWrap.appendChild(badge);
+
+    top.appendChild(titleWrap);
+    card.appendChild(top);
+
+    const desc = document.createElement('p');
+    desc.className = 'program-card-desc';
+    desc.textContent = program.description;
+    card.appendChild(desc);
+
+    const stepsWrap = document.createElement('div');
+    stepsWrap.className = 'program-card-steps';
+    for (const step of program.steps) {
+      const chip = document.createElement('span');
+      chip.className = 'program-step-chip';
+      chip.textContent = formatStepTargetLabel(step);
+      stepsWrap.appendChild(chip);
+    }
+    card.appendChild(stepsWrap);
+
+    const actions = document.createElement('div');
+    actions.className = 'program-card-actions';
+
+    if (!program.isBuiltIn) {
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn btn-ghost btn-compact btn-danger-ghost';
+      deleteBtn.textContent = 'Delete';
+      deleteBtn.addEventListener('click', () => {
+        deleteCustomProgram(program.id);
+        renderProgramsList();
+      });
+      actions.appendChild(deleteBtn);
+    }
+
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'btn btn-primary btn-compact';
+    startBtn.textContent = 'Start Program';
+    startBtn.addEventListener('click', () => {
+      startProgram(program);
+    });
+    actions.appendChild(startBtn);
+
+    card.appendChild(actions);
+    programsListEl.appendChild(card);
+  }
+}
+
+function openProgramsModal(): void {
+  progBuilderErrorEl.hidden = true;
+  renderProgramsList();
+  renderDraftSteps();
+  programsModalEl.hidden = false;
+}
+
+function closeProgramsModal(): void {
+  programsModalEl.hidden = true;
+}
+
+function renderProgramRunnerBar(): void {
+  if (!activeProgram) {
+    programRunnerBar.hidden = true;
+    exerciseSelect.disabled = false;
+    exerciseSelect.title = 'Exercise mode';
+    return;
+  }
+
+  const step = activeProgram.program.steps[activeProgram.stepIndex];
+  if (!step) {
+    activeProgram = null;
+    programRunnerBar.hidden = true;
+    exerciseSelect.disabled = false;
+    return;
+  }
+
+  const meta = getExerciseMeta(step.exercise);
+  const targetText =
+    meta.isHold || (step.targetHoldSec !== undefined && step.targetReps === 0)
+      ? `Target ${step.targetHoldSec ?? meta.defaultHoldSec ?? 30}s hold`
+      : `Target ${step.targetReps} reps`;
+
+  programRunnerTitleEl.textContent = `${activeProgram.program.name} · Set ${activeProgram.setIndex}/${step.sets}`;
+  programRunnerStepEl.textContent = `${meta.name} — ${targetText}`;
+  programRunnerBar.hidden = false;
+  exerciseSelect.disabled = true;
+  exerciseSelect.title = 'Locked to active program step';
+}
+
+function syncSimulatorScenarioForExercise(exercise: TrackableExercise): void {
+  if (currentMode !== 'simulate' || cameraLayout !== 'single') {
+    return;
+  }
+  const currentMeta = SIMULATOR_SCENARIOS.find((s) => s.id === currentScenario);
+  if (currentMeta?.exercise === exercise) {
+    return;
+  }
+  const match = SIMULATOR_SCENARIOS.find((s) => s.exercise === exercise);
+  if (match) {
+    currentScenario = match.id;
+    scenarioSelect.value = match.id;
+  }
+}
+
+function startProgram(program: ExerciseProgram): void {
+  if (program.steps.length === 0) return;
+
+  activeProgram = {
+    program,
+    stepIndex: 0,
+    setIndex: 1,
+  };
+
+  const firstStep = program.steps[0];
+  analyzer.setSelection(firstStep.exercise);
+  exerciseSelect.value = firstStep.exercise;
+  syncSimulatorScenarioForExercise(firstStep.exercise);
+
+  closeProgramsModal();
+  renderProgramRunnerBar();
+  resetSession(true);
+  showToast(`Started: ${program.name}`);
+}
+
+function exitActiveProgram(): void {
+  activeProgram = null;
+  renderProgramRunnerBar();
+}
+
+function advanceActiveProgram(): void {
+  if (!activeProgram) return;
+
+  const summary = buildCurrentSummary();
+  const saved = persistSummaryToHistory(summary);
+
+  const currentStep = activeProgram.program.steps[activeProgram.stepIndex];
+  if (activeProgram.setIndex < currentStep.sets) {
+    activeProgram.setIndex += 1;
+  } else if (activeProgram.stepIndex + 1 < activeProgram.program.steps.length) {
+    activeProgram.stepIndex += 1;
+    activeProgram.setIndex = 1;
+  } else {
+    const programName = activeProgram.program.name;
+    exitActiveProgram();
+    resetSession(true);
+    showToast(`${programName} complete! Sets saved to History.`);
+    return;
+  }
+
+  const nextStep = activeProgram.program.steps[activeProgram.stepIndex];
+  analyzer.setSelection(nextStep.exercise);
+  exerciseSelect.value = nextStep.exercise;
+  syncSimulatorScenarioForExercise(nextStep.exercise);
+  renderProgramRunnerBar();
+  resetSession(true);
+  if (saved) {
+    showToast('Set saved to History');
+  }
+}
+
 function resetSession(resetSimClock = false): void {
   analyzer.reset();
   voiceCoach.reset();
   snapshotManager.reset(performance.now());
+  prevRepHistoryCount = -1;
+  renderRepHistoryStrip();
   renderSnapshotStrip();
   prevFrameMs = null;
   if (resetSimClock && currentMode === 'simulate') {
@@ -665,24 +1269,16 @@ function resetSession(resetSimClock = false): void {
 }
 
 function getChecksSubtitle(analysis: PostureAnalysis): string {
-  switch (analysis.exercise) {
-    case 'squat':
-      return 'Squat Form';
-    case 'pushup':
-      return 'Push-up Form';
-    case 'plank':
-      return 'Plank Form';
-    case 'lunge':
-      return 'Lunge Form';
-    default: {
-      const sel = analyzer.getSelection();
-      if (sel === 'squat') return 'Squat Form';
-      if (sel === 'pushup') return 'Push-up Form';
-      if (sel === 'plank') return 'Plank Form';
-      if (sel === 'lunge') return 'Lunge Form';
-      return 'Form Checks';
-    }
+  if (analysis.exercise !== 'none' && analysis.exercise !== 'standing') {
+    const meta = EXERCISE_BY_ID[analysis.exercise];
+    if (meta) return `${meta.name} Form`;
   }
+  const sel = analyzer.getSelection();
+  if (sel !== 'auto') {
+    const meta = EXERCISE_BY_ID[sel];
+    if (meta) return `${meta.name} Form`;
+  }
+  return 'Form Checks';
 }
 
 function updatePanel(analysis: PostureAnalysis): void {
@@ -852,7 +1448,7 @@ function showWebcamReadyOverlay(): void {
   } else {
     showOverlay({
       eyebrow: 'ON-DEVICE VISION',
-      title: 'Ready to check your squat form',
+      title: 'Ready to check your form',
       message:
         'Video stays on your Mac. Start your camera or launch the live simulator to test posture detection immediately.',
       isError: false,
@@ -1377,6 +1973,7 @@ function processAnalysisEffects(analysis: PostureAnalysis, nowMs: number): void 
     captureCanvasDataUrl,
     nowMs
   );
+  renderRepHistoryStrip();
   if (addedSnapshot) {
     renderSnapshotStrip();
   }
@@ -1478,12 +2075,29 @@ function wireEvents(): void {
   layoutTabs.single.addEventListener('click', () => setLayout('single'));
   layoutTabs.dual.addEventListener('click', () => setLayout('dual'));
 
+  btnPrograms.addEventListener('click', () => {
+    openProgramsModal();
+  });
+
+  btnHistory.addEventListener('click', () => {
+    openHistoryModal();
+  });
+
   btnVoice.addEventListener('click', () => {
     voiceCoach.setEnabled(!voiceCoach.isEnabled());
     updateVoiceButton();
   });
 
+  btnProgramNext.addEventListener('click', () => {
+    advanceActiveProgram();
+  });
+
+  btnProgramExit.addEventListener('click', () => {
+    exitActiveProgram();
+  });
+
   exerciseSelect.addEventListener('change', () => {
+    if (activeProgram) return;
     const next = exerciseSelect.value;
     if (isValidSelection(next)) {
       analyzer.setSelection(next);
@@ -1641,11 +2255,101 @@ function wireEvents(): void {
   });
 
   btnNewSet.addEventListener('click', () => {
+    const summary = buildCurrentSummary();
+    const saved = persistSummaryToHistory(summary);
     closeSummaryModal();
     resetSession(true);
     if (currentMode === 'video' && videoLoaded) {
       videoEl.currentTime = 0;
     }
+    if (saved) {
+      showToast('Set saved to History');
+    }
+  });
+
+  btnCloseHistory.addEventListener('click', () => {
+    closeHistoryModal();
+  });
+
+  btnClearHistory.addEventListener('click', () => {
+    clearWorkoutHistory();
+    renderHistoryList();
+    showToast('Workout history cleared');
+  });
+
+  btnClosePrograms.addEventListener('click', () => {
+    closeProgramsModal();
+  });
+
+  progStepExerciseSelect.addEventListener('change', () => {
+    syncBuilderStepDefaults();
+  });
+
+  btnAddProgStep.addEventListener('click', () => {
+    const exercise = progStepExerciseSelect.value as TrackableExercise;
+    const meta = EXERCISE_BY_ID[exercise];
+    if (!meta) return;
+
+    const sets = Math.max(
+      1,
+      Math.min(12, Math.round(Number(progStepSetsInput.value) || 3))
+    );
+    const fallbackTarget = meta.isHold
+      ? (meta.defaultHoldSec ?? 30)
+      : meta.defaultReps;
+    const target = Math.max(
+      meta.isHold ? 5 : 1,
+      Math.min(120, Math.round(Number(progStepTargetInput.value) || fallbackTarget))
+    );
+
+    const step: ProgramStep = meta.isHold
+      ? {
+          id: `draft-${Date.now()}-${draftStepSeq++}`,
+          exercise,
+          sets,
+          targetReps: 0,
+          targetHoldSec: target,
+        }
+      : {
+          id: `draft-${Date.now()}-${draftStepSeq++}`,
+          exercise,
+          sets,
+          targetReps: target,
+        };
+
+    draftSteps.push(step);
+    progBuilderErrorEl.hidden = true;
+    renderDraftSteps();
+  });
+
+  programBuilderForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = progNameInput.value.trim();
+    if (!name) {
+      progBuilderErrorEl.textContent = 'Enter a program name.';
+      progBuilderErrorEl.hidden = false;
+      progNameInput.focus();
+      return;
+    }
+    if (draftSteps.length === 0) {
+      progBuilderErrorEl.textContent = 'Add at least one exercise step before saving.';
+      progBuilderErrorEl.hidden = false;
+      return;
+    }
+
+    saveCustomProgram({
+      name,
+      description: progDescInput.value.trim(),
+      steps: draftSteps,
+    });
+
+    progNameInput.value = '';
+    progDescInput.value = '';
+    draftSteps = [];
+    progBuilderErrorEl.hidden = true;
+    renderDraftSteps();
+    renderProgramsList();
+    showToast(`Saved program: ${name}`);
   });
 
   btnCloseSnapshot.addEventListener('click', () => {
@@ -1655,6 +2359,18 @@ function wireEvents(): void {
   summaryModalEl.addEventListener('click', (event) => {
     if (event.target === summaryModalEl) {
       closeSummaryModal();
+    }
+  });
+
+  historyModalEl.addEventListener('click', (event) => {
+    if (event.target === historyModalEl) {
+      closeHistoryModal();
+    }
+  });
+
+  programsModalEl.addEventListener('click', (event) => {
+    if (event.target === programsModalEl) {
+      closeProgramsModal();
     }
   });
 
@@ -1670,6 +2386,10 @@ function wireEvents(): void {
       closeSnapshotModal();
     } else if (!summaryModalEl.hidden) {
       closeSummaryModal();
+    } else if (!historyModalEl.hidden) {
+      closeHistoryModal();
+    } else if (!programsModalEl.hidden) {
+      closeProgramsModal();
     }
   });
 
@@ -1693,6 +2413,10 @@ function wireEvents(): void {
 }
 
 function bootstrap(): void {
+  populateExerciseSelect(exerciseSelect, true);
+  populateExerciseSelect(progStepExerciseSelect, false);
+  syncBuilderStepDefaults();
+
   const params = new URLSearchParams(window.location.search);
   const modeParam = params.get('mode');
   const layoutParam = params.get('layout');

@@ -289,7 +289,9 @@ function isFrontCheck(check: PostureCheck): boolean {
     check.id === 'knee-alignment' ||
     check.id === 'hip-symmetry' ||
     check.id === 'shoulder-stack' ||
-    check.id === 'front-knee-track'
+    check.id === 'front-knee-track' ||
+    check.id === 'arm-symmetry' ||
+    check.id === 'raise-height'
   );
 }
 
@@ -302,7 +304,14 @@ function isSideCheck(check: PostureCheck): boolean {
     check.id === 'body-line' ||
     check.id === 'pushup-depth' ||
     check.id === 'lunge-depth' ||
-    check.id === 'head-alignment'
+    check.id === 'head-alignment' ||
+    check.id === 'hinge-depth' ||
+    check.id === 'back-flatness' ||
+    check.id === 'hip-extension' ||
+    check.id === 'row-pull' ||
+    check.id === 'press-lockout' ||
+    check.id === 'curl-rom' ||
+    check.id === 'elbow-pin'
   );
 }
 
@@ -691,6 +700,112 @@ function renderSkeletonAndCallouts(
     return;
   }
 
+  const pickSideOrBestPoint = (
+    leftIdx: number,
+    rightIdx: number
+  ): ProjectedPoint | null => {
+    const lLm = landmarks[leftIdx];
+    const rLm = landmarks[rightIdx];
+    const lPt = projected[leftIdx];
+    const rPt = projected[rightIdx];
+
+    if (analysis.view === 'side-left' && lPt?.visible) {
+      return lPt;
+    }
+    if (analysis.view === 'side-right' && rPt?.visible) {
+      return rPt;
+    }
+    if (lPt?.visible && rPt?.visible) {
+      const lVis = lLm?.visibility ?? 1;
+      const rVis = rLm?.visibility ?? 1;
+      return lVis >= rVis ? lPt : rPt;
+    }
+    return lPt?.visible ? lPt : rPt?.visible ? rPt : null;
+  };
+
+  const lHipPt = projected[POSE_LANDMARKS.LEFT_HIP];
+  const rHipPt = projected[POSE_LANDMARKS.RIGHT_HIP];
+
+  const getHipMidAnchor = (): { x: number; y: number } | null => {
+    if (analysis.view === 'side-left' && lHipPt?.visible) {
+      return { x: lHipPt.x, y: lHipPt.y };
+    }
+    if (analysis.view === 'side-right' && rHipPt?.visible) {
+      return { x: rHipPt.x, y: rHipPt.y };
+    }
+    if (lHipPt?.visible && rHipPt?.visible) {
+      return { x: (lHipPt.x + rHipPt.x) / 2, y: (lHipPt.y + rHipPt.y) / 2 };
+    }
+    if (lHipPt?.visible) return { x: lHipPt.x, y: lHipPt.y };
+    if (rHipPt?.visible) return { x: rHipPt.x, y: rHipPt.y };
+    return null;
+  };
+
+  const getTorsoMidAnchor = (): { x: number; y: number } | null => {
+    if (analysis.view === 'side-left' && lShoulder?.visible && lHipPt?.visible) {
+      return {
+        x: (lShoulder.x + lHipPt.x) / 2,
+        y: (lShoulder.y + lHipPt.y) / 2,
+      };
+    }
+    if (analysis.view === 'side-right' && rShoulder?.visible && rHipPt?.visible) {
+      return {
+        x: (rShoulder.x + rHipPt.x) / 2,
+        y: (rShoulder.y + rHipPt.y) / 2,
+      };
+    }
+    if (
+      lShoulder?.visible &&
+      rShoulder?.visible &&
+      lHipPt?.visible &&
+      rHipPt?.visible
+    ) {
+      return {
+        x: (lShoulder.x + rShoulder.x + lHipPt.x + rHipPt.x) / 4,
+        y: (lShoulder.y + rShoulder.y + lHipPt.y + rHipPt.y) / 4,
+      };
+    }
+    if (lShoulder?.visible && lHipPt?.visible) {
+      return {
+        x: (lShoulder.x + lHipPt.x) / 2,
+        y: (lShoulder.y + lHipPt.y) / 2,
+      };
+    }
+    if (rShoulder?.visible && rHipPt?.visible) {
+      return {
+        x: (rShoulder.x + rHipPt.x) / 2,
+        y: (rShoulder.y + rHipPt.y) / 2,
+      };
+    }
+    return null;
+  };
+
+  const drawTorsoOrBodyPill = (
+    text: string,
+    anchor: { x: number; y: number } | null,
+    severity: CheckSeverity,
+    avoidBox: { x: number; y: number; w: number; h: number } | null
+  ): void => {
+    if (!anchor) return;
+    let adjustedY = anchor.y;
+    if (avoidBox && Math.abs(adjustedY - (avoidBox.y + avoidBox.h / 2)) < 34) {
+      adjustedY = Math.max(28, avoidBox.y - 24);
+    }
+    const preferLeft = anchor.x > width * 0.5;
+    drawAnglePill(
+      ctx,
+      text,
+      anchor.x,
+      adjustedY,
+      severity,
+      baseColor,
+      width,
+      height,
+      preferLeft
+    );
+  };
+
+  // 1. Push-up & Plank: Elbow + Body
   const isUpperBodyFloorExercise =
     analysis.exercise === 'pushup' || analysis.exercise === 'plank';
   const hasUpperBodyMetrics =
@@ -698,23 +813,10 @@ function renderSkeletonAndCallouts(
     analysis.metrics.elbowAngleDeg !== undefined;
 
   if (isUpperBodyFloorExercise && hasUpperBodyMetrics) {
-    const lElbowLm = landmarks[POSE_LANDMARKS.LEFT_ELBOW];
-    const rElbowLm = landmarks[POSE_LANDMARKS.RIGHT_ELBOW];
-    const lElbowPt = projected[POSE_LANDMARKS.LEFT_ELBOW];
-    const rElbowPt = projected[POSE_LANDMARKS.RIGHT_ELBOW];
-
-    let chosenElbowPt: ProjectedPoint | null = null;
-    if (analysis.view === 'side-left' && lElbowPt?.visible) {
-      chosenElbowPt = lElbowPt;
-    } else if (analysis.view === 'side-right' && rElbowPt?.visible) {
-      chosenElbowPt = rElbowPt;
-    } else if (lElbowPt?.visible && rElbowPt?.visible) {
-      const lVis = lElbowLm?.visibility ?? 1;
-      const rVis = rElbowLm?.visibility ?? 1;
-      chosenElbowPt = lVis >= rVis ? lElbowPt : rElbowPt;
-    } else {
-      chosenElbowPt = lElbowPt?.visible ? lElbowPt : rElbowPt?.visible ? rElbowPt : null;
-    }
+    const chosenElbowPt = pickSideOrBestPoint(
+      POSE_LANDMARKS.LEFT_ELBOW,
+      POSE_LANDMARKS.RIGHT_ELBOW
+    );
 
     let elbowPillBox: { x: number; y: number; w: number; h: number } | null = null;
     if (
@@ -726,7 +828,6 @@ function renderSkeletonAndCallouts(
         getCheckSeverity(analysis, 'pushup-depth'),
         getCheckSeverity(analysis, 'elbow-position')
       );
-      const preferLeft = chosenElbowPt.x > width * 0.55;
       elbowPillBox = drawAnglePill(
         ctx,
         `Elbow: ${Math.round(analysis.metrics.elbowAngleDeg)}°`,
@@ -736,72 +837,244 @@ function renderSkeletonAndCallouts(
         baseColor,
         width,
         height,
-        preferLeft
+        chosenElbowPt.x > width * 0.55
       );
     }
 
-    const lHipPt = projected[POSE_LANDMARKS.LEFT_HIP];
-    const rHipPt = projected[POSE_LANDMARKS.RIGHT_HIP];
-    let bodyAnchor: { x: number; y: number } | null = null;
-    if (analysis.view === 'side-left' && lHipPt?.visible) {
-      bodyAnchor = { x: lHipPt.x, y: lHipPt.y };
-    } else if (analysis.view === 'side-right' && rHipPt?.visible) {
-      bodyAnchor = { x: rHipPt.x, y: rHipPt.y };
-    } else if (lHipPt?.visible && rHipPt?.visible) {
-      bodyAnchor = {
-        x: (lHipPt.x + rHipPt.x) / 2,
-        y: (lHipPt.y + rHipPt.y) / 2,
-      };
-    } else if (lHipPt?.visible) {
-      bodyAnchor = { x: lHipPt.x, y: lHipPt.y };
-    } else if (rHipPt?.visible) {
-      bodyAnchor = { x: rHipPt.x, y: rHipPt.y };
-    }
-
     if (
-      bodyAnchor &&
       analysis.metrics.bodyLineDeg !== undefined &&
       Number.isFinite(analysis.metrics.bodyLineDeg)
     ) {
-      const bodySev = getCheckSeverity(analysis, 'body-line');
-      let adjustedY = bodyAnchor.y;
-      if (elbowPillBox && Math.abs(adjustedY - (elbowPillBox.y + elbowPillBox.h / 2)) < 34) {
-        adjustedY = Math.max(28, elbowPillBox.y - 24);
-      }
-      const preferLeft = bodyAnchor.x > width * 0.5;
-      drawAnglePill(
-        ctx,
+      drawTorsoOrBodyPill(
         `Body: ${Math.round(analysis.metrics.bodyLineDeg)}°`,
-        bodyAnchor.x,
-        adjustedY,
-        bodySev,
-        baseColor,
-        width,
-        height,
-        preferLeft
+        getHipMidAnchor(),
+        getCheckSeverity(analysis, 'body-line'),
+        elbowPillBox
       );
     }
     return;
   }
 
-  // Angle pill callouts: Knee & Torso (Squat & Lunge)
-  const lKneeLm = landmarks[POSE_LANDMARKS.LEFT_KNEE];
-  const rKneeLm = landmarks[POSE_LANDMARKS.RIGHT_KNEE];
-  const lKneePt = projected[POSE_LANDMARKS.LEFT_KNEE];
-  const rKneePt = projected[POSE_LANDMARKS.RIGHT_KNEE];
+  // 2. RDL & Glute Bridge: Hip + Torso (or Body)
+  if (analysis.exercise === 'rdl' || analysis.exercise === 'glute-bridge') {
+    const chosenHipPt = pickSideOrBestPoint(
+      POSE_LANDMARKS.LEFT_HIP,
+      POSE_LANDMARKS.RIGHT_HIP
+    );
+    let hipPillBox: { x: number; y: number; w: number; h: number } | null = null;
 
-  let chosenKneePt: ProjectedPoint | null = null;
-  if (analysis.view === 'side-left' && lKneePt?.visible) {
-    chosenKneePt = lKneePt;
-  } else if (analysis.view === 'side-right' && rKneePt?.visible) {
-    chosenKneePt = rKneePt;
-  } else if (lKneePt?.visible && rKneePt?.visible) {
-    const lVis = lKneeLm?.visibility ?? 1;
-    const rVis = rKneeLm?.visibility ?? 1;
-    chosenKneePt = lVis >= rVis ? lKneePt : rKneePt;
-  } else {
-    chosenKneePt = lKneePt?.visible ? lKneePt : rKneePt?.visible ? rKneePt : null;
+    if (
+      chosenHipPt &&
+      analysis.metrics.hipAngleDeg !== undefined &&
+      Number.isFinite(analysis.metrics.hipAngleDeg)
+    ) {
+      const hipSev =
+        analysis.exercise === 'rdl'
+          ? worstSeverity(
+              getCheckSeverity(analysis, 'hinge-depth'),
+              getCheckSeverity(analysis, 'hip-extension')
+            )
+          : getCheckSeverity(analysis, 'hip-extension');
+
+      hipPillBox = drawAnglePill(
+        ctx,
+        `Hip: ${Math.round(analysis.metrics.hipAngleDeg)}°`,
+        chosenHipPt.x,
+        chosenHipPt.y,
+        hipSev,
+        baseColor,
+        width,
+        height,
+        chosenHipPt.x > width * 0.55
+      );
+    }
+
+    if (
+      analysis.exercise === 'glute-bridge' &&
+      analysis.metrics.bodyLineDeg !== undefined &&
+      Number.isFinite(analysis.metrics.bodyLineDeg)
+    ) {
+      drawTorsoOrBodyPill(
+        `Body: ${Math.round(analysis.metrics.bodyLineDeg)}°`,
+        getTorsoMidAnchor(),
+        worstSeverity(
+          getCheckSeverity(analysis, 'body-line'),
+          getCheckSeverity(analysis, 'back-flatness')
+        ),
+        hipPillBox
+      );
+    } else if (Number.isFinite(analysis.metrics.torsoLeanDeg)) {
+      drawTorsoOrBodyPill(
+        `Torso: ${Math.round(analysis.metrics.torsoLeanDeg)}°`,
+        getTorsoMidAnchor(),
+        worstSeverity(
+          getCheckSeverity(analysis, 'back-flatness'),
+          getCheckSeverity(analysis, 'torso-lean')
+        ),
+        hipPillBox
+      );
+    }
+    return;
   }
+
+  // 3. Bent-Over Row & Bicep Curl: Elbow + Torso
+  if (
+    analysis.exercise === 'bent-over-row' ||
+    analysis.exercise === 'bicep-curl'
+  ) {
+    const chosenElbowPt = pickSideOrBestPoint(
+      POSE_LANDMARKS.LEFT_ELBOW,
+      POSE_LANDMARKS.RIGHT_ELBOW
+    );
+    let elbowPillBox: { x: number; y: number; w: number; h: number } | null = null;
+
+    if (
+      chosenElbowPt &&
+      analysis.metrics.elbowAngleDeg !== undefined &&
+      Number.isFinite(analysis.metrics.elbowAngleDeg)
+    ) {
+      const elbowSev =
+        analysis.exercise === 'bent-over-row'
+          ? getCheckSeverity(analysis, 'row-pull')
+          : worstSeverity(
+              getCheckSeverity(analysis, 'curl-rom'),
+              getCheckSeverity(analysis, 'elbow-pin')
+            );
+      elbowPillBox = drawAnglePill(
+        ctx,
+        `Elbow: ${Math.round(analysis.metrics.elbowAngleDeg)}°`,
+        chosenElbowPt.x,
+        chosenElbowPt.y,
+        elbowSev,
+        baseColor,
+        width,
+        height,
+        chosenElbowPt.x > width * 0.55
+      );
+    }
+
+    if (Number.isFinite(analysis.metrics.torsoLeanDeg)) {
+      const torsoSev =
+        analysis.exercise === 'bent-over-row'
+          ? worstSeverity(
+              getCheckSeverity(analysis, 'back-flatness'),
+              getCheckSeverity(analysis, 'torso-lean')
+            )
+          : worstSeverity(
+              getCheckSeverity(analysis, 'torso-lean'),
+              getCheckSeverity(analysis, 'elbow-pin')
+            );
+      drawTorsoOrBodyPill(
+        `Torso: ${Math.round(analysis.metrics.torsoLeanDeg)}°`,
+        getTorsoMidAnchor(),
+        torsoSev,
+        elbowPillBox
+      );
+    }
+    return;
+  }
+
+  // 4. Overhead Press & Lateral Raise: Elbow / Arm + Torso
+  if (
+    analysis.exercise === 'overhead-press' ||
+    analysis.exercise === 'lateral-raise'
+  ) {
+    let primaryPillBox: { x: number; y: number; w: number; h: number } | null = null;
+
+    if (
+      analysis.exercise === 'lateral-raise' &&
+      analysis.metrics.shoulderAngleDeg !== undefined &&
+      Number.isFinite(analysis.metrics.shoulderAngleDeg)
+    ) {
+      const chosenShoulderPt = pickSideOrBestPoint(
+        POSE_LANDMARKS.LEFT_SHOULDER,
+        POSE_LANDMARKS.RIGHT_SHOULDER
+      );
+      if (chosenShoulderPt) {
+        const armSev = worstSeverity(
+          getCheckSeverity(analysis, 'raise-height'),
+          getCheckSeverity(analysis, 'arm-symmetry')
+        );
+        primaryPillBox = drawAnglePill(
+          ctx,
+          `Arm: ${Math.round(analysis.metrics.shoulderAngleDeg)}°`,
+          chosenShoulderPt.x,
+          chosenShoulderPt.y,
+          armSev,
+          baseColor,
+          width,
+          height,
+          chosenShoulderPt.x > width * 0.55
+        );
+      }
+    } else if (
+      analysis.metrics.elbowAngleDeg !== undefined &&
+      Number.isFinite(analysis.metrics.elbowAngleDeg)
+    ) {
+      const chosenElbowPt = pickSideOrBestPoint(
+        POSE_LANDMARKS.LEFT_ELBOW,
+        POSE_LANDMARKS.RIGHT_ELBOW
+      );
+      if (chosenElbowPt) {
+        const pressSev = worstSeverity(
+          getCheckSeverity(analysis, 'press-lockout'),
+          getCheckSeverity(analysis, 'arm-symmetry')
+        );
+        primaryPillBox = drawAnglePill(
+          ctx,
+          `Elbow: ${Math.round(analysis.metrics.elbowAngleDeg)}°`,
+          chosenElbowPt.x,
+          chosenElbowPt.y,
+          pressSev,
+          baseColor,
+          width,
+          height,
+          chosenElbowPt.x > width * 0.55
+        );
+      }
+    } else if (
+      analysis.metrics.shoulderAngleDeg !== undefined &&
+      Number.isFinite(analysis.metrics.shoulderAngleDeg)
+    ) {
+      const chosenShoulderPt = pickSideOrBestPoint(
+        POSE_LANDMARKS.LEFT_SHOULDER,
+        POSE_LANDMARKS.RIGHT_SHOULDER
+      );
+      if (chosenShoulderPt) {
+        const armSev = worstSeverity(
+          getCheckSeverity(analysis, 'press-lockout'),
+          getCheckSeverity(analysis, 'arm-symmetry')
+        );
+        primaryPillBox = drawAnglePill(
+          ctx,
+          `Arm: ${Math.round(analysis.metrics.shoulderAngleDeg)}°`,
+          chosenShoulderPt.x,
+          chosenShoulderPt.y,
+          armSev,
+          baseColor,
+          width,
+          height,
+          chosenShoulderPt.x > width * 0.55
+        );
+      }
+    }
+
+    if (Number.isFinite(analysis.metrics.torsoLeanDeg)) {
+      drawTorsoOrBodyPill(
+        `Torso: ${Math.round(analysis.metrics.torsoLeanDeg)}°`,
+        getTorsoMidAnchor(),
+        getCheckSeverity(analysis, 'torso-lean'),
+        primaryPillBox
+      );
+    }
+    return;
+  }
+
+  // 5. Angle pill callouts: Knee & Torso (Squat & Lunge)
+  const chosenKneePt = pickSideOrBestPoint(
+    POSE_LANDMARKS.LEFT_KNEE,
+    POSE_LANDMARKS.RIGHT_KNEE
+  );
 
   let kneePillBox: { x: number; y: number; w: number; h: number } | null = null;
   if (chosenKneePt && Number.isFinite(analysis.metrics.kneeAngleDeg)) {
@@ -828,63 +1101,12 @@ function renderSkeletonAndCallouts(
     );
   }
 
-  // Torso angle pill
-  const lHipPt = projected[POSE_LANDMARKS.LEFT_HIP];
-  const rHipPt = projected[POSE_LANDMARKS.RIGHT_HIP];
-  let torsoAnchor: { x: number; y: number } | null = null;
-
-  if (
-    analysis.view === 'side-left' &&
-    lShoulder?.visible &&
-    lHipPt?.visible
-  ) {
-    torsoAnchor = {
-      x: (lShoulder.x + lHipPt.x) / 2,
-      y: (lShoulder.y + lHipPt.y) / 2,
-    };
-  } else if (
-    analysis.view === 'side-right' &&
-    rShoulder?.visible &&
-    rHipPt?.visible
-  ) {
-    torsoAnchor = {
-      x: (rShoulder.x + rHipPt.x) / 2,
-      y: (rShoulder.y + rHipPt.y) / 2,
-    };
-  } else if (lShoulder?.visible && rShoulder?.visible && lHipPt?.visible && rHipPt?.visible) {
-    torsoAnchor = {
-      x: (lShoulder.x + rShoulder.x + lHipPt.x + rHipPt.x) / 4,
-      y: (lShoulder.y + rShoulder.y + lHipPt.y + rHipPt.y) / 4,
-    };
-  } else if (lShoulder?.visible && lHipPt?.visible) {
-    torsoAnchor = {
-      x: (lShoulder.x + lHipPt.x) / 2,
-      y: (lShoulder.y + lHipPt.y) / 2,
-    };
-  } else if (rShoulder?.visible && rHipPt?.visible) {
-    torsoAnchor = {
-      x: (rShoulder.x + rHipPt.x) / 2,
-      y: (rShoulder.y + rHipPt.y) / 2,
-    };
-  }
-
-  if (torsoAnchor && Number.isFinite(analysis.metrics.torsoLeanDeg)) {
-    const torsoSev = getCheckSeverity(analysis, 'torso-lean');
-    let adjustedY = torsoAnchor.y;
-    if (kneePillBox && Math.abs(adjustedY - (kneePillBox.y + kneePillBox.h / 2)) < 34) {
-      adjustedY = Math.max(28, kneePillBox.y - 24);
-    }
-    const preferLeft = torsoAnchor.x > width * 0.5;
-    drawAnglePill(
-      ctx,
+  if (Number.isFinite(analysis.metrics.torsoLeanDeg)) {
+    drawTorsoOrBodyPill(
       `Torso: ${Math.round(analysis.metrics.torsoLeanDeg)}°`,
-      torsoAnchor.x,
-      adjustedY,
-      torsoSev,
-      baseColor,
-      width,
-      height,
-      preferLeft
+      getTorsoMidAnchor(),
+      getCheckSeverity(analysis, 'torso-lean'),
+      kneePillBox
     );
   }
 }

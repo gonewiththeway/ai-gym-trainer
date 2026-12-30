@@ -106,6 +106,102 @@ export const SIMULATOR_SCENARIOS: SimulatorScenario[] = [
     exercise: 'lunge',
     expectedStatus: 'needs-fix',
   },
+  {
+    id: 'rdl-good',
+    name: 'Good Romanian Deadlift',
+    description: 'Clean hip hinge with soft knees and neutral flat back.',
+    view: 'side-right',
+    exercise: 'rdl',
+    expectedStatus: 'good',
+  },
+  {
+    id: 'rdl-rounded-back',
+    name: 'RDL: Rounded Back',
+    description: 'Upper back rounds forward during the hip hinge.',
+    view: 'side-right',
+    exercise: 'rdl',
+    expectedStatus: 'needs-fix',
+  },
+  {
+    id: 'glute-bridge-good',
+    name: 'Good Glute Bridge',
+    description: 'Full hip extension to a clean shoulder-hip-knee line.',
+    view: 'side-right',
+    exercise: 'glute-bridge',
+    expectedStatus: 'good',
+  },
+  {
+    id: 'glute-bridge-low-hips',
+    name: 'Glute Bridge: Low Hips',
+    description: 'Hips stop short of full lockout extension at the top.',
+    view: 'side-right',
+    exercise: 'glute-bridge',
+    expectedStatus: 'needs-fix',
+  },
+  {
+    id: 'row-good',
+    name: 'Good Bent-Over Row',
+    description: 'Solid 45° hinge with full elbow pull past the ribs.',
+    view: 'side-right',
+    exercise: 'bent-over-row',
+    expectedStatus: 'good',
+  },
+  {
+    id: 'row-upright-torso',
+    name: 'Row: Torso Too Upright',
+    description: 'Torso rises too upright instead of holding the bent-over hinge.',
+    view: 'side-right',
+    exercise: 'bent-over-row',
+    expectedStatus: 'needs-fix',
+  },
+  {
+    id: 'press-good',
+    name: 'Good Overhead Press',
+    description: 'Braced upright torso pressing dumbbells to full overhead lockout.',
+    view: 'side-right',
+    exercise: 'overhead-press',
+    expectedStatus: 'good',
+  },
+  {
+    id: 'press-back-lean',
+    name: 'Overhead Press: Back Lean',
+    description: 'Excessive backward torso lean while pressing overhead.',
+    view: 'side-right',
+    exercise: 'overhead-press',
+    expectedStatus: 'needs-fix',
+  },
+  {
+    id: 'lateral-raise-good',
+    name: 'Good Lateral Raise',
+    description: 'Controlled raise to shoulder height with relaxed traps.',
+    view: 'front',
+    exercise: 'lateral-raise',
+    expectedStatus: 'good',
+  },
+  {
+    id: 'lateral-raise-shrug',
+    name: 'Lateral Raise: Shoulder Shrug',
+    description: 'Shoulders shrug upward toward the ears during the raise.',
+    view: 'front',
+    exercise: 'lateral-raise',
+    expectedStatus: 'needs-fix',
+  },
+  {
+    id: 'bicep-curl-good',
+    name: 'Good Bicep Curl',
+    description: 'Elbows pinned at sides with full curl range of motion.',
+    view: 'side-right',
+    exercise: 'bicep-curl',
+    expectedStatus: 'good',
+  },
+  {
+    id: 'bicep-curl-elbow-swing',
+    name: 'Bicep Curl: Elbow Swing',
+    description: 'Elbows drift forward during the curl instead of staying pinned.',
+    view: 'side-right',
+    exercise: 'bicep-curl',
+    expectedStatus: 'needs-fix',
+  },
 ];
 
 export const DUAL_SIMULATOR_SCENARIOS: DualSimulatorScenario[] = [
@@ -1138,6 +1234,598 @@ function generateLungeSideRightPose(
   return pose;
 }
 
+function populateSideRightHead(
+  pose: NormalizedLandmark[],
+  shoulder: { x: number; y: number },
+  hip: { x: number; y: number },
+  roundAngleRad = 0
+): void {
+  const tdx = shoulder.x - hip.x;
+  const tdy = shoulder.y - hip.y;
+  const tlen = Math.max(0.01, Math.hypot(tdx, tdy));
+  const dx = tdx / tlen;
+  const dy = tdy / tlen;
+
+  const hdx = dx * Math.cos(roundAngleRad) - dy * Math.sin(roundAngleRad);
+  const hdy = dx * Math.sin(roundAngleRad) + dy * Math.cos(roundAngleRad);
+  // Facing perpendicular (+x when upright): (-hdy, hdx)
+  const fwdX = -hdy;
+  const fwdY = hdx;
+
+  const earX = shoulder.x + hdx * 0.075;
+  const earY = shoulder.y + hdy * 0.075;
+
+  setLm(pose, POSE_LANDMARKS.RIGHT_EAR, earX, earY, -0.05);
+  setLm(pose, POSE_LANDMARKS.LEFT_EAR, earX - 0.012, earY - 0.004, 0.04);
+  setLm(
+    pose,
+    POSE_LANDMARKS.NOSE,
+    earX + fwdX * 0.036 + hdx * 0.008,
+    earY + fwdY * 0.036 + hdy * 0.008,
+    -0.02
+  );
+  setLm(
+    pose,
+    POSE_LANDMARKS.RIGHT_EYE,
+    earX + fwdX * 0.026 + hdx * 0.014,
+    earY + fwdY * 0.026 + hdy * 0.014,
+    -0.03
+  );
+  setLm(
+    pose,
+    POSE_LANDMARKS.RIGHT_EYE_INNER,
+    earX + fwdX * 0.026 + hdx * 0.014,
+    earY + fwdY * 0.026 + hdy * 0.014,
+    -0.025
+  );
+  setLm(
+    pose,
+    POSE_LANDMARKS.RIGHT_EYE_OUTER,
+    earX + fwdX * 0.022 + hdx * 0.014,
+    earY + fwdY * 0.022 + hdy * 0.014,
+    -0.035
+  );
+  setLm(
+    pose,
+    POSE_LANDMARKS.LEFT_EYE,
+    earX + fwdX * 0.022 + hdx * 0.012,
+    earY + fwdY * 0.022 + hdy * 0.012,
+    0.01
+  );
+  setLm(
+    pose,
+    POSE_LANDMARKS.LEFT_EYE_INNER,
+    earX + fwdX * 0.022 + hdx * 0.012,
+    earY + fwdY * 0.022 + hdy * 0.012,
+    0.005
+  );
+  setLm(
+    pose,
+    POSE_LANDMARKS.LEFT_EYE_OUTER,
+    earX + fwdX * 0.018 + hdx * 0.012,
+    earY + fwdY * 0.018 + hdy * 0.012,
+    0.015
+  );
+  setLm(
+    pose,
+    POSE_LANDMARKS.MOUTH_RIGHT,
+    earX + fwdX * 0.028 - hdx * 0.012,
+    earY + fwdY * 0.028 - hdy * 0.012,
+    -0.025
+  );
+  setLm(
+    pose,
+    POSE_LANDMARKS.MOUTH_LEFT,
+    earX + fwdX * 0.024 - hdx * 0.012,
+    earY + fwdY * 0.024 - hdy * 0.012,
+    0.01
+  );
+}
+
+function setSideRightAndLeftPair(
+  pose: NormalizedLandmark[],
+  rightIdx: number,
+  leftIdx: number,
+  pt: { x: number; y: number },
+  dxLeft = -0.015,
+  dyLeft = -0.005
+): void {
+  setLm(pose, rightIdx, pt.x, pt.y, -0.08);
+  setLm(pose, leftIdx, pt.x + dxLeft, pt.y + dyLeft, 0.08);
+}
+
+function generateRdlSideRightPose(
+  variant: 'rdl-good' | 'rdl-rounded-back',
+  s: number
+): NormalizedLandmark[] {
+  const pose = createEmptyPose();
+  const shinLen = 0.21;
+  const thighLen = 0.21;
+  const torsoLen = 0.26;
+
+  const shinRad = degToRad(lerp(3, 5, s));
+  const thighBackRad = degToRad(lerp(5, 20, s));
+  const torsoRad = degToRad(lerp(6, 62, s));
+
+  const ankle = { x: 0.48, y: 0.87 };
+  const knee = {
+    x: ankle.x + shinLen * Math.sin(shinRad),
+    y: ankle.y - shinLen * Math.cos(shinRad),
+  };
+  const hip = {
+    x: knee.x - thighLen * Math.sin(thighBackRad),
+    y: knee.y - thighLen * Math.cos(thighBackRad),
+  };
+  const shoulder = {
+    x: hip.x + torsoLen * Math.sin(torsoRad),
+    y: hip.y - torsoLen * Math.cos(torsoRad),
+  };
+  const elbow = {
+    x: shoulder.x + 0.012,
+    y: shoulder.y + 0.115,
+  };
+  const wrist = {
+    x: shoulder.x + 0.02,
+    y: shoulder.y + 0.225,
+  };
+
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ANKLE,
+    POSE_LANDMARKS.LEFT_ANKLE,
+    ankle
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HEEL,
+    POSE_LANDMARKS.LEFT_HEEL,
+    { x: ankle.x - 0.03, y: 0.9 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_FOOT_INDEX,
+    POSE_LANDMARKS.LEFT_FOOT_INDEX,
+    { x: ankle.x + 0.07, y: 0.9 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_KNEE,
+    POSE_LANDMARKS.LEFT_KNEE,
+    knee
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HIP,
+    POSE_LANDMARKS.LEFT_HIP,
+    hip
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_SHOULDER,
+    POSE_LANDMARKS.LEFT_SHOULDER,
+    shoulder
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ELBOW,
+    POSE_LANDMARKS.LEFT_ELBOW,
+    elbow
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_WRIST,
+    POSE_LANDMARKS.LEFT_WRIST,
+    wrist
+  );
+
+  const roundRad =
+    variant === 'rdl-rounded-back' ? degToRad(lerp(0, 52, s)) : 0;
+  populateSideRightHead(pose, shoulder, hip, roundRad);
+  return pose;
+}
+
+function generateGluteBridgeSideRightPose(
+  variant: 'glute-bridge-good' | 'glute-bridge-low-hips',
+  s: number
+): NormalizedLandmark[] {
+  const pose = createEmptyPose();
+
+  const shoulder = { x: 0.26, y: 0.8 };
+  const ankle = { x: 0.76, y: 0.82 };
+  const knee = { x: 0.64, y: 0.65 };
+
+  const targetHip =
+    variant === 'glute-bridge-good'
+      ? { x: 0.45, y: 0.725 }
+      : { x: 0.455, y: 0.778 };
+  const hip = {
+    x: lerp(0.46, targetHip.x, s),
+    y: lerp(0.82, targetHip.y, s),
+  };
+
+  const elbow = { x: 0.36, y: 0.81 };
+  const wrist = { x: 0.46, y: 0.82 };
+
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ANKLE,
+    POSE_LANDMARKS.LEFT_ANKLE,
+    ankle
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HEEL,
+    POSE_LANDMARKS.LEFT_HEEL,
+    { x: ankle.x - 0.02, y: 0.85 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_FOOT_INDEX,
+    POSE_LANDMARKS.LEFT_FOOT_INDEX,
+    { x: ankle.x + 0.05, y: 0.85 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_KNEE,
+    POSE_LANDMARKS.LEFT_KNEE,
+    knee
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HIP,
+    POSE_LANDMARKS.LEFT_HIP,
+    hip
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_SHOULDER,
+    POSE_LANDMARKS.LEFT_SHOULDER,
+    shoulder
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ELBOW,
+    POSE_LANDMARKS.LEFT_ELBOW,
+    elbow
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_WRIST,
+    POSE_LANDMARKS.LEFT_WRIST,
+    wrist
+  );
+
+  setLm(pose, POSE_LANDMARKS.RIGHT_EAR, 0.19, 0.79, -0.05);
+  setLm(pose, POSE_LANDMARKS.LEFT_EAR, 0.18, 0.785, 0.04);
+  setLm(pose, POSE_LANDMARKS.NOSE, 0.18, 0.75, -0.02);
+  setLm(pose, POSE_LANDMARKS.RIGHT_EYE, 0.185, 0.76, -0.03);
+  setLm(pose, POSE_LANDMARKS.LEFT_EYE, 0.18, 0.76, 0.01);
+
+  return pose;
+}
+
+function generateRowSideRightPose(
+  variant: 'row-good' | 'row-upright-torso',
+  s: number
+): NormalizedLandmark[] {
+  const pose = createEmptyPose();
+  const shinLen = 0.21;
+  const thighLen = 0.21;
+  const torsoLen = 0.25;
+
+  const shinRad = degToRad(5);
+  const thighBackRad = degToRad(18);
+  const torsoRad = degToRad(variant === 'row-good' ? 46 : 20);
+
+  const ankle = { x: 0.48, y: 0.87 };
+  const knee = {
+    x: ankle.x + shinLen * Math.sin(shinRad),
+    y: ankle.y - shinLen * Math.cos(shinRad),
+  };
+  const hip = {
+    x: knee.x - thighLen * Math.sin(thighBackRad),
+    y: knee.y - thighLen * Math.cos(thighBackRad),
+  };
+  const shoulder = {
+    x: hip.x + torsoLen * Math.sin(torsoRad),
+    y: hip.y - torsoLen * Math.cos(torsoRad),
+  };
+
+  const elbow = {
+    x: shoulder.x + lerp(0.01, -0.1, s),
+    y: shoulder.y + lerp(0.12, 0.01, s),
+  };
+  const wrist = {
+    x: elbow.x + lerp(0.01, 0.04, s),
+    y: elbow.y + 0.11,
+  };
+
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ANKLE,
+    POSE_LANDMARKS.LEFT_ANKLE,
+    ankle
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HEEL,
+    POSE_LANDMARKS.LEFT_HEEL,
+    { x: ankle.x - 0.03, y: 0.9 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_FOOT_INDEX,
+    POSE_LANDMARKS.LEFT_FOOT_INDEX,
+    { x: ankle.x + 0.07, y: 0.9 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_KNEE,
+    POSE_LANDMARKS.LEFT_KNEE,
+    knee
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HIP,
+    POSE_LANDMARKS.LEFT_HIP,
+    hip
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_SHOULDER,
+    POSE_LANDMARKS.LEFT_SHOULDER,
+    shoulder
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ELBOW,
+    POSE_LANDMARKS.LEFT_ELBOW,
+    elbow
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_WRIST,
+    POSE_LANDMARKS.LEFT_WRIST,
+    wrist
+  );
+
+  populateSideRightHead(pose, shoulder, hip, 0);
+  return pose;
+}
+
+function generatePressSideRightPose(
+  variant: 'press-good' | 'press-back-lean',
+  s: number
+): NormalizedLandmark[] {
+  const pose = createEmptyPose();
+  const ankle = { x: 0.5, y: 0.88 };
+  const knee = { x: 0.51, y: 0.69 };
+  const hip = { x: 0.5, y: 0.5 };
+  const torsoLen = 0.23;
+
+  const torsoRad = degToRad(
+    variant === 'press-good' ? lerp(4, 3, s) : lerp(-4, -24, s)
+  );
+  const shoulder = {
+    x: hip.x + torsoLen * Math.sin(torsoRad),
+    y: hip.y - torsoLen * Math.cos(torsoRad),
+  };
+
+  const elbow = {
+    x: shoulder.x + lerp(0.09, 0.01, s),
+    y: shoulder.y + lerp(0.03, -0.11, s),
+  };
+  const wrist = {
+    x: shoulder.x + lerp(0.11, 0.01, s),
+    y: shoulder.y + lerp(-0.07, -0.22, s),
+  };
+
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ANKLE,
+    POSE_LANDMARKS.LEFT_ANKLE,
+    ankle
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HEEL,
+    POSE_LANDMARKS.LEFT_HEEL,
+    { x: ankle.x - 0.03, y: 0.91 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_FOOT_INDEX,
+    POSE_LANDMARKS.LEFT_FOOT_INDEX,
+    { x: ankle.x + 0.07, y: 0.91 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_KNEE,
+    POSE_LANDMARKS.LEFT_KNEE,
+    knee
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HIP,
+    POSE_LANDMARKS.LEFT_HIP,
+    hip
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_SHOULDER,
+    POSE_LANDMARKS.LEFT_SHOULDER,
+    shoulder
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ELBOW,
+    POSE_LANDMARKS.LEFT_ELBOW,
+    elbow
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_WRIST,
+    POSE_LANDMARKS.LEFT_WRIST,
+    wrist
+  );
+
+  populateSideRightHead(pose, shoulder, hip, 0);
+  return pose;
+}
+
+function generateLateralRaiseFrontPose(
+  variant: 'lateral-raise-good' | 'lateral-raise-shrug',
+  s: number
+): NormalizedLandmark[] {
+  const pose = createEmptyPose();
+  const cx = 0.5;
+  const ankleY = 0.87;
+  const kneeY = 0.67;
+  const hipY = 0.47;
+  const shoulderBaseY = 0.21;
+
+  const shrugOffset = variant === 'lateral-raise-shrug' ? lerp(0, 0.055, s) : 0;
+  const shoulderY = shoulderBaseY - shrugOffset;
+
+  const ankleHalfW = 0.095;
+  const hipHalfW = 0.065;
+  const shoulderHalfW = 0.105;
+
+  setLm(pose, POSE_LANDMARKS.LEFT_ANKLE, cx + ankleHalfW, ankleY, 0);
+  setLm(pose, POSE_LANDMARKS.RIGHT_ANKLE, cx - ankleHalfW, ankleY, 0);
+  setLm(pose, POSE_LANDMARKS.LEFT_HEEL, cx + ankleHalfW - 0.01, 0.9, 0.03);
+  setLm(pose, POSE_LANDMARKS.RIGHT_HEEL, cx - ankleHalfW + 0.01, 0.9, 0.03);
+  setLm(
+    pose,
+    POSE_LANDMARKS.LEFT_FOOT_INDEX,
+    cx + ankleHalfW + 0.02,
+    0.9,
+    -0.06
+  );
+  setLm(
+    pose,
+    POSE_LANDMARKS.RIGHT_FOOT_INDEX,
+    cx - ankleHalfW - 0.02,
+    0.9,
+    -0.06
+  );
+  setLm(pose, POSE_LANDMARKS.LEFT_KNEE, cx + ankleHalfW, kneeY, 0);
+  setLm(pose, POSE_LANDMARKS.RIGHT_KNEE, cx - ankleHalfW, kneeY, 0);
+  setLm(pose, POSE_LANDMARKS.LEFT_HIP, cx + hipHalfW, hipY, 0);
+  setLm(pose, POSE_LANDMARKS.RIGHT_HIP, cx - hipHalfW, hipY, 0);
+  setLm(pose, POSE_LANDMARKS.LEFT_SHOULDER, cx + shoulderHalfW, shoulderY, 0);
+  setLm(pose, POSE_LANDMARKS.RIGHT_SHOULDER, cx - shoulderHalfW, shoulderY, 0);
+
+  const armAngle = degToRad(lerp(12, 80, s));
+  const bendRad = 0.2;
+  const upperLen = 0.11;
+  const foreLen = 0.11;
+
+  const lElbowX = cx + shoulderHalfW + upperLen * Math.sin(armAngle);
+  const lElbowY = shoulderY + upperLen * Math.cos(armAngle);
+  const rElbowX = cx - shoulderHalfW - upperLen * Math.sin(armAngle);
+  const rElbowY = lElbowY;
+
+  const lWristX = lElbowX + foreLen * Math.sin(armAngle + bendRad);
+  const lWristY = lElbowY + foreLen * Math.cos(armAngle + bendRad);
+  const rWristX = rElbowX - foreLen * Math.sin(armAngle + bendRad);
+  const rWristY = lWristY;
+
+  setLm(pose, POSE_LANDMARKS.LEFT_ELBOW, lElbowX, lElbowY, 0);
+  setLm(pose, POSE_LANDMARKS.RIGHT_ELBOW, rElbowX, rElbowY, 0);
+  setLm(pose, POSE_LANDMARKS.LEFT_WRIST, lWristX, lWristY, 0);
+  setLm(pose, POSE_LANDMARKS.RIGHT_WRIST, rWristX, rWristY, 0);
+
+  // Head remains fixed relative to neck base (shrug brings shoulders up toward ears)
+  const headY = shoulderBaseY - 0.08;
+  setLm(pose, POSE_LANDMARKS.NOSE, cx, headY, -0.02);
+  setLm(pose, POSE_LANDMARKS.LEFT_EYE, cx + 0.018, headY - 0.012, 0);
+  setLm(pose, POSE_LANDMARKS.RIGHT_EYE, cx - 0.018, headY - 0.012, 0);
+  setLm(pose, POSE_LANDMARKS.LEFT_EAR, cx + 0.042, headY - 0.005, 0.02);
+  setLm(pose, POSE_LANDMARKS.RIGHT_EAR, cx - 0.042, headY - 0.005, 0.02);
+
+  return pose;
+}
+
+function generateBicepCurlSideRightPose(
+  variant: 'bicep-curl-good' | 'bicep-curl-elbow-swing',
+  s: number
+): NormalizedLandmark[] {
+  const pose = createEmptyPose();
+  const ankle = { x: 0.5, y: 0.87 };
+  const knee = { x: 0.51, y: 0.67 };
+  const hip = { x: 0.5, y: 0.47 };
+  const shoulder = { x: 0.51, y: 0.22 };
+
+  const upperArmDeg =
+    variant === 'bicep-curl-good' ? lerp(2, 6, s) : lerp(4, 34, s);
+  const upperRad = degToRad(upperArmDeg);
+  const upperLen = 0.13;
+  const foreLen = 0.12;
+
+  const elbow = {
+    x: shoulder.x + upperLen * Math.sin(upperRad),
+    y: shoulder.y + upperLen * Math.cos(upperRad),
+  };
+  const foreRad = upperRad + degToRad(lerp(16, 122, s));
+  const wrist = {
+    x: elbow.x + foreLen * Math.sin(foreRad),
+    y: elbow.y + foreLen * Math.cos(foreRad),
+  };
+
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ANKLE,
+    POSE_LANDMARKS.LEFT_ANKLE,
+    ankle
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HEEL,
+    POSE_LANDMARKS.LEFT_HEEL,
+    { x: ankle.x - 0.03, y: 0.9 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_FOOT_INDEX,
+    POSE_LANDMARKS.LEFT_FOOT_INDEX,
+    { x: ankle.x + 0.07, y: 0.9 }
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_KNEE,
+    POSE_LANDMARKS.LEFT_KNEE,
+    knee
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_HIP,
+    POSE_LANDMARKS.LEFT_HIP,
+    hip
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_SHOULDER,
+    POSE_LANDMARKS.LEFT_SHOULDER,
+    shoulder
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_ELBOW,
+    POSE_LANDMARKS.LEFT_ELBOW,
+    elbow
+  );
+  setSideRightAndLeftPair(
+    pose,
+    POSE_LANDMARKS.RIGHT_WRIST,
+    POSE_LANDMARKS.LEFT_WRIST,
+    wrist
+  );
+
+  populateSideRightHead(pose, shoulder, hip, 0);
+  return pose;
+}
+
 export function generateSimulatedPose(
   scenarioId: SimulatorScenarioId,
   timeSec: number
@@ -1161,6 +1849,24 @@ export function generateSimulatedPose(
     case 'lunge-good':
     case 'lunge-forward-lean':
       return generateLungeSideRightPose(scenarioId, s);
+    case 'rdl-good':
+    case 'rdl-rounded-back':
+      return generateRdlSideRightPose(scenarioId, s);
+    case 'glute-bridge-good':
+    case 'glute-bridge-low-hips':
+      return generateGluteBridgeSideRightPose(scenarioId, s);
+    case 'row-good':
+    case 'row-upright-torso':
+      return generateRowSideRightPose(scenarioId, s);
+    case 'press-good':
+    case 'press-back-lean':
+      return generatePressSideRightPose(scenarioId, s);
+    case 'lateral-raise-good':
+    case 'lateral-raise-shrug':
+      return generateLateralRaiseFrontPose(scenarioId, s);
+    case 'bicep-curl-good':
+    case 'bicep-curl-elbow-swing':
+      return generateBicepCurlSideRightPose(scenarioId, s);
   }
 }
 

@@ -1,8 +1,11 @@
+import { EXERCISE_BY_ID } from '../core/exerciseCatalog';
 import type {
   BadRepSnapshot,
   ExerciseType,
   PostureAnalysis,
+  RepRecord,
   SetSummaryData,
+  TrackableExercise,
 } from '../core/types';
 
 const MAX_SNAPSHOTS = 6;
@@ -11,19 +14,27 @@ const PLANK_BAD_DURATION_MS = 1500;
 const PLANK_SNAPSHOT_COOLDOWN_MS = 5000;
 const MIN_EXERCISE_FRAMES = 12;
 
-const CANONICAL_EXERCISE_NAMES: Partial<Record<ExerciseType, string>> = {
-  squat: 'Squat',
-  pushup: 'Push-up',
-  plank: 'Plank',
-  lunge: 'Lunge',
-};
-
 function getCanonicalExerciseName(exercise: ExerciseType): string | null {
-  return CANONICAL_EXERCISE_NAMES[exercise] ?? null;
+  if (exercise === 'none' || exercise === 'standing') {
+    return null;
+  }
+  return EXERCISE_BY_ID[exercise]?.name ?? null;
+}
+
+function isTrackableRepExercise(
+  exercise: ExerciseType
+): exercise is TrackableExercise {
+  if (exercise === 'none' || exercise === 'standing') {
+    return false;
+  }
+  const meta = EXERCISE_BY_ID[exercise];
+  return Boolean(meta && !meta.isHold);
 }
 
 export class BadRepSnapshotManager {
   private snapshots: BadRepSnapshot[] = [];
+  private repLog: RepRecord[] = [];
+  private recordedRepKeys = new Set<string>();
   private candidateDataUrl: string | null = null;
   private candidateSeverityScore = 0;
   private candidateIssues: string[] = [];
@@ -44,6 +55,8 @@ export class BadRepSnapshotManager {
 
   reset(nowMs = performance.now()): void {
     this.snapshots = [];
+    this.repLog = [];
+    this.recordedRepKeys.clear();
     this.clearCandidate();
     this.lastRepCountByExercise.clear();
     this.exerciseFrameCounts.clear();
@@ -58,6 +71,13 @@ export class BadRepSnapshotManager {
 
   getSnapshots(): BadRepSnapshot[] {
     return [...this.snapshots];
+  }
+
+  getRepLog(): RepRecord[] {
+    return this.repLog.map((rep) => ({
+      ...rep,
+      issues: [...rep.issues],
+    }));
   }
 
   recordFrame(
@@ -79,10 +99,7 @@ export class BadRepSnapshotManager {
     }
 
     let snapshotAdded = false;
-    const isRepExercise =
-      analysis.exercise === 'squat' ||
-      analysis.exercise === 'pushup' ||
-      analysis.exercise === 'lunge';
+    const isRepExercise = isTrackableRepExercise(analysis.exercise);
 
     const prevRepCount = isRepExercise
       ? (this.lastRepCountByExercise.get(analysis.exercise) ?? 0)
@@ -130,24 +147,42 @@ export class BadRepSnapshotManager {
       }
     }
 
-    // Commit exactly one snapshot when a bad rep completes for this exercise
-    if (isRepExercise && analysis.repCount > prevRepCount) {
+    // Record rep log (good & needs-fix) and capture snapshot on bad rep completion
+    if (isTrackableRepExercise(analysis.exercise) && analysis.repCount > prevRepCount) {
       this.lastRepCountByExercise.set(analysis.exercise, analysis.repCount);
 
-      if (analysis.lastRepVerdict === 'needs-fix') {
-        const issues =
-          analysis.lastRepIssues.length > 0
+      const verdict: 'good' | 'needs-fix' =
+        analysis.lastRepVerdict === 'needs-fix' ? 'needs-fix' : 'good';
+      const issues =
+        verdict === 'needs-fix'
+          ? analysis.lastRepIssues.length > 0
             ? [...analysis.lastRepIssues]
             : this.candidateIssues.length > 0
               ? [...this.candidateIssues]
-              : [analysis.primaryCue];
+              : [analysis.primaryCue].filter(Boolean)
+          : [];
 
+      const repKey = `${analysis.exercise}:${analysis.repCount}`;
+      if (!this.recordedRepKeys.has(repKey)) {
+        this.recordedRepKeys.add(repKey);
+        this.repLog.push({
+          repNumber: analysis.repCount,
+          exercise: analysis.exercise,
+          exerciseName:
+            canonicalName ?? (analysis.exerciseLabel || analysis.exercise),
+          verdict,
+          issues,
+          timestampMs: nowMs,
+        });
+      }
+
+      if (verdict === 'needs-fix') {
         this.recordIssues(issues);
 
         const dataUrl = this.candidateDataUrl ?? this.safeCapture(captureCanvas);
         if (dataUrl) {
           const exerciseLabel =
-            canonicalName ?? (this.candidateExerciseLabel || 'Squat');
+            canonicalName ?? (this.candidateExerciseLabel || 'Exercise');
           this.pushSnapshot({
             id: `snap-${++this.snapshotSeq}-${Math.round(nowMs)}`,
             exerciseLabel,
@@ -244,6 +279,7 @@ export class BadRepSnapshotManager {
       goodFormPct,
       topFixes,
       snapshots: this.getSnapshots(),
+      repLog: this.getRepLog(),
     };
   }
 

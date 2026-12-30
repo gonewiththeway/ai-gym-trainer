@@ -41,15 +41,43 @@ export const POSE_LANDMARKS = {
   RIGHT_FOOT_INDEX: 32,
 } as const;
 
-export type ExerciseType =
-  | 'none'
-  | 'standing'
+export type TrackableExercise =
   | 'squat'
+  | 'lunge'
+  | 'rdl'
+  | 'glute-bridge'
   | 'pushup'
-  | 'plank'
-  | 'lunge';
+  | 'bent-over-row'
+  | 'overhead-press'
+  | 'lateral-raise'
+  | 'bicep-curl'
+  | 'plank';
 
-export type ExerciseSelection = 'auto' | 'squat' | 'pushup' | 'plank' | 'lunge';
+export type ExerciseType = 'none' | 'standing' | TrackableExercise;
+
+export type ExerciseSelection = 'auto' | TrackableExercise;
+
+export type BodyPartCategory =
+  | 'Legs & Glutes'
+  | 'Chest'
+  | 'Back'
+  | 'Shoulders'
+  | 'Arms'
+  | 'Core';
+
+export type EquipmentType = 'Bodyweight' | 'Dumbbells' | 'Bodyweight / Dumbbells';
+
+export interface ExerciseMetadata {
+  id: TrackableExercise;
+  name: string;
+  bodyPart: BodyPartCategory;
+  equipment: EquipmentType;
+  isHold: boolean;
+  defaultReps: number;
+  defaultHoldSec?: number;
+  recommendedView: 'Side' | 'Front' | 'Front or Side';
+  shortCue: string;
+}
 
 export type StrictnessLevel = 'lenient' | 'standard' | 'strict';
 
@@ -82,7 +110,16 @@ export type PostureCheckId =
   | 'head-alignment'
   | 'shoulder-stack'
   | 'lunge-depth'
-  | 'front-knee-track';
+  | 'front-knee-track'
+  | 'hinge-depth'
+  | 'back-flatness'
+  | 'hip-extension'
+  | 'row-pull'
+  | 'press-lockout'
+  | 'raise-height'
+  | 'curl-rom'
+  | 'elbow-pin'
+  | 'arm-symmetry';
 
 export type CheckSource = 'front' | 'side' | 'single';
 
@@ -105,6 +142,8 @@ export interface PostureMetrics {
   visibilityScore: number;
   elbowAngleDeg?: number;
   bodyLineDeg?: number;
+  hipAngleDeg?: number;
+  shoulderAngleDeg?: number;
 }
 
 export interface PostureAnalysis {
@@ -123,6 +162,7 @@ export interface PostureAnalysis {
   lastRepIssues: string[];
   holdSeconds?: number;
   goodHoldSeconds?: number;
+  detectionConfidence?: number;
   activeCameras?: {
     front: boolean;
     side: boolean;
@@ -141,7 +181,19 @@ export type SimulatorScenarioId =
   | 'plank-good'
   | 'plank-hip-sag'
   | 'lunge-good'
-  | 'lunge-forward-lean';
+  | 'lunge-forward-lean'
+  | 'rdl-good'
+  | 'rdl-rounded-back'
+  | 'glute-bridge-good'
+  | 'glute-bridge-low-hips'
+  | 'row-good'
+  | 'row-upright-torso'
+  | 'press-good'
+  | 'press-back-lean'
+  | 'lateral-raise-good'
+  | 'lateral-raise-shrug'
+  | 'bicep-curl-good'
+  | 'bicep-curl-elbow-swing';
 
 export interface SimulatorScenario {
   id: SimulatorScenarioId;
@@ -179,6 +231,15 @@ export interface BadRepSnapshot {
   dataUrl: string;
 }
 
+export interface RepRecord {
+  repNumber: number;
+  exercise: TrackableExercise;
+  exerciseName: string;
+  verdict: 'good' | 'needs-fix';
+  issues: string[];
+  timestampMs: number;
+}
+
 export interface SetSummaryData {
   exercises: string[];
   durationSec: number;
@@ -189,4 +250,38 @@ export interface SetSummaryData {
   goodFormPct: number;
   topFixes: Array<{ issue: string; count: number }>;
   snapshots: BadRepSnapshot[];
+  repLog: RepRecord[];
+}
+
+export interface SavedSetRecord {
+  id: string;
+  savedAtIso: string;
+  programId?: string;
+  programName?: string;
+  exercises: string[];
+  durationSec: number;
+  totalReps: number;
+  goodReps: number;
+  holdSeconds: number;
+  goodHoldSeconds: number;
+  goodFormPct: number;
+  topFixes: Array<{ issue: string; count: number }>;
+  repLog: RepRecord[];
+}
+
+export interface ProgramStep {
+  id: string;
+  exercise: TrackableExercise;
+  sets: number;
+  targetReps: number;
+  targetHoldSec?: number;
+}
+
+export interface ExerciseProgram {
+  id: string;
+  name: string;
+  description: string;
+  isBuiltIn?: boolean;
+  createdAtIso: string;
+  steps: ProgramStep[];
 }

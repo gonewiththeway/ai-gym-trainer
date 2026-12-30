@@ -1,16 +1,27 @@
 # PostureCheck (`ai-gym-trainer`)
 
-A **100% local** Mac-friendly browser app that uses your Mac camera — and optionally your **iPhone via Continuity Camera** at the same time — to capture body pose and evaluate **Squat posture correctness** in real time.
+A **100% local** Mac-friendly browser app that uses your Mac camera — and optionally your **iPhone via Continuity Camera** at the same time — to track body pose and coach **real-time posture correctness** across **10 full-body home-gym exercises** (bodyweight + dumbbells).
 
-No cloud uploads, no external API calls at runtime — MediaPipe Pose Landmarker (`.task` model + WASM runtime) runs completely locally on your machine.
+Zero cloud uploads, zero accounts, zero external runtime API calls. Everything — MediaPipe Pose Landmarker, voice coaching, workout history, and custom exercise programs — runs and saves 100% locally on your Mac.
 
-## Single-Camera & Dual-Camera Fusion (Mac + iPhone)
+## Supported Full-Body Home-Gym Exercises (10)
 
-- **1 Camera Mode**: Auto-detects whether you're facing the camera (`Front View`) or standing sideways (`Left Side` / `Right Side`).
-- **2 Cameras Mode (`Mac Front + iPhone Side`)**: Opens your MacBook camera and your iPhone Continuity Camera simultaneously and fuses both views for maximum accuracy:
-  - **Mac (Front View)**: Measures **Knee Tracking (Valgus)** and **Hip & Shoulder Level** symmetry.
-  - **iPhone (Side View)**: Measures **Back / Torso Alignment** (forward lean), **Squat Depth** (parallel hip-to-knee depth), and rep phase.
-  - Automatically detects and pre-selects your Mac camera for Front and your iPhone camera for Side, with one-click **Swap** and **Refresh** buttons.
+- **Legs & Glutes**: Squat, Lunge, Romanian Deadlift (RDL), Glute Bridge
+- **Chest**: Push-up
+- **Back**: Bent-Over Dumbbell Row
+- **Shoulders**: Dumbbell Overhead Press, Dumbbell Lateral Raise
+- **Arms**: Dumbbell Bicep Curl
+- **Core**: Plank (with live Hold Time / Good Hold timer)
+
+## Key Features
+
+- **Smart Exercise Auto-Detection + Body-Part Picker**: Sliding-window motion signature detector with mid-rep locking and top-of-rep grace period, plus manual selection grouped by body part.
+- **Single-Camera & Dual-Camera Fusion (`Mac Front + iPhone Side`)**: Combines Front View (knee tracking, hip/arm symmetry) and Side View (torso lean, depth, back flatness) simultaneously via macOS Continuity Camera.
+- **Local Voice Coaching**: Short spoken cues (`"Chest up"`, `"Go deeper"`, `"Keep elbows pinned"`, `"Good rep"`) via local macOS browser TTS.
+- **Bad-Rep Snapshots**: Automatically captures the worst frame of each flawed rep with color-coded joints so you can review it after your set.
+- **Strictness Toggle**: `Lenient` / `Standard` / `Strict` thresholds for different mobility levels.
+- **Complete Rep Saving & Workout History**: Live previous-rep streak pills (`R1 ✓`, `R2 ✗`), End-of-Set Summary with top form fixes, and `localStorage` Workout History with expandable rep-by-rep logs.
+- **Custom Exercise Programs**: 3 built-in home-gym starter programs (`Full Body Dumbbell`, `Bodyweight Express`, `Upper Body Dumbbells`), a Custom Program Builder, and a step-by-step **Program Runner** that auto-locks each exercise and auto-saves completed sets.
 
 ## Quick Start on macOS
 
@@ -22,13 +33,7 @@ npm run setup:assets
 npm run dev
 ```
 
-Open the local URL printed by Vite (default `http://127.0.0.1:5173`) in Chrome or Safari on your Mac:
-- **Single Camera**: Click **Start Mac Camera**.
-- **Dual Camera (Mac + iPhone)**:
-  1. Make sure your iPhone and Mac are signed into the same Apple ID with Wi-Fi + Bluetooth on (or connected via USB cable), and prop your iPhone up sideways (90° to your squat stance) with the screen locked so macOS **Continuity Camera** exposes it.
-  2. Click **2 Cameras (Mac + iPhone)**, verify **Front** (Mac) and **Side (iPhone)** dropdowns (click **Refresh** if your iPhone just woke up), and click **Start Dual Cameras**.
-- **Simulator**: Click **Simulator** (supports both **1 Camera** and **2 Cameras** split-view scenarios) to test posture detection immediately without cameras.
-- **Local Video**: Click **Local Video** and pick any `.mp4`, `.mov`, or `.webm` clip from your Mac.
+Open the local URL printed by Vite (default `http://127.0.0.1:5173`) in Chrome or Safari on your Mac.
 
 ## Development & Verification
 

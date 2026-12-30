@@ -30,6 +30,26 @@ function mapCheckToSpokenCue(check: PostureCheck): string | null {
       return 'Neutral neck';
     case 'elbow-position':
       return 'Tuck elbows';
+    case 'hinge-depth':
+      return 'Hinge deeper';
+    case 'back-flatness':
+      return 'Flatten your back';
+    case 'hip-extension':
+      return 'Drive hips up';
+    case 'row-pull':
+      return 'Pull elbows higher';
+    case 'press-lockout':
+      return 'Press all the way up';
+    case 'raise-height':
+      return /shrug|high/i.test(check.message)
+        ? 'Relax shoulders'
+        : 'Raise to shoulder height';
+    case 'curl-rom':
+      return 'Curl all the way up';
+    case 'elbow-pin':
+      return 'Pin elbows to sides';
+    case 'arm-symmetry':
+      return 'Keep arms even';
     default:
       return null;
   }

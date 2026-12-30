@@ -6,7 +6,7 @@
     <title>PostureCheck — Local Mac Posture Trainer</title>
     <meta
       name="description"
-      content="100% local, on-device posture analyzer for macOS. Real-time pose tracking for Squats, Push-ups, Planks, and Lunges with zero cloud uploads."
+      content="100% local, on-device posture analyzer for macOS. Real-time pose tracking for 10 home-gym exercises with guided programs and local workout history."
     />
     <link
       rel="icon"
@@ -36,6 +36,22 @@
         </nav>
 
         <div class="header-right">
+          <button
+            id="btn-programs"
+            type="button"
+            class="btn btn-ghost btn-compact"
+            title="Guided exercise programs & custom builder"
+          >
+            Programs
+          </button>
+          <button
+            id="btn-history"
+            type="button"
+            class="btn btn-ghost btn-compact"
+            title="View saved local workout history"
+          >
+            History
+          </button>
           <button
             id="btn-voice"
             type="button"
@@ -195,6 +211,31 @@
         </section>
 
         <aside class="panel-column" aria-label="Posture feedback">
+          <section id="program-runner-bar" class="panel-card program-runner-bar" hidden>
+            <div class="program-runner-info">
+              <span id="program-runner-title" class="program-runner-title">Program · Set 1/3</span>
+              <span id="program-runner-step" class="program-runner-step">Squat — Target 10 reps</span>
+            </div>
+            <div class="program-runner-actions">
+              <button
+                id="btn-program-next"
+                type="button"
+                class="btn btn-primary btn-xs"
+                title="Save current set to History and advance to next set"
+              >
+                Save Set → Next
+              </button>
+              <button
+                id="btn-program-exit"
+                type="button"
+                class="btn btn-ghost btn-xs"
+                title="Exit active program"
+              >
+                Exit
+              </button>
+            </div>
+          </section>
+
           <section class="panel-card exercise-card">
             <div class="exercise-header">
               <span class="card-kicker">Detected Exercise</span>
@@ -211,11 +252,7 @@
                 aria-label="Select exercise"
                 title="Exercise mode"
               >
-                <option value="auto">Auto-Detect</option>
-                <option value="squat">Squat</option>
-                <option value="pushup">Push-up</option>
-                <option value="plank">Plank</option>
-                <option value="lunge">Lunge</option>
+                <option value="auto">Auto-Detect (Smart)</option>
               </select>
             </div>
             <div class="strictness-row">
@@ -298,6 +335,12 @@
                 <span id="rep-good-label" class="rep-label">Good Posture</span>
               </div>
             </div>
+            <div
+              id="rep-history-strip"
+              class="rep-history-strip"
+              hidden
+              aria-label="Previous completed reps"
+            ></div>
             <div id="snapshot-strip" class="snapshot-strip" hidden aria-label="Captured bad-rep snapshots"></div>
           </section>
         </aside>
@@ -342,6 +385,11 @@
           <ul id="summary-fixes-list" class="summary-fixes-list"></ul>
         </div>
 
+        <div id="summary-replog-section" class="modal-section">
+          <h3 class="modal-section-title">Rep-by-Rep Log</h3>
+          <ul id="summary-replog-list" class="summary-replog-list"></ul>
+        </div>
+
         <div id="summary-snapshots-section" class="modal-section">
           <h3 class="modal-section-title">Bad-Rep Snapshots</h3>
           <div id="summary-snapshots-grid" class="summary-snapshots-grid"></div>
@@ -352,8 +400,147 @@
             Continue
           </button>
           <button id="btn-new-set" type="button" class="btn btn-primary">
-            Start New Set
+            Save &amp; New Set
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Workout History Modal -->
+    <div
+      id="history-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="history-modal-title"
+      hidden
+    >
+      <div class="modal-card modal-card-wide">
+        <div class="modal-header">
+          <div>
+            <p class="modal-kicker">100% LOCAL STORAGE</p>
+            <h2 id="history-modal-title" class="modal-title">Workout History</h2>
+          </div>
+          <div class="modal-header-actions">
+            <button
+              id="btn-clear-history"
+              type="button"
+              class="btn btn-ghost btn-compact btn-danger-ghost"
+            >
+              Clear History
+            </button>
+            <button id="btn-close-history" type="button" class="btn btn-ghost btn-compact">
+              Close
+            </button>
+          </div>
+        </div>
+
+        <div id="history-list" class="history-list"></div>
+      </div>
+    </div>
+
+    <!-- Programs Modal -->
+    <div
+      id="programs-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="programs-modal-title"
+      hidden
+    >
+      <div class="modal-card modal-card-programs">
+        <div class="modal-header">
+          <div>
+            <p class="modal-kicker">HOME-GYM ROUTINES</p>
+            <h2 id="programs-modal-title" class="modal-title">Exercise Programs</h2>
+          </div>
+          <button id="btn-close-programs" type="button" class="btn btn-ghost btn-compact">
+            Close
+          </button>
+        </div>
+
+        <div class="programs-layout">
+          <section class="programs-section" aria-label="Saved exercise programs">
+            <h3 class="modal-section-title">Starter &amp; Custom Programs</h3>
+            <div id="programs-list" class="programs-list"></div>
+          </section>
+
+          <section class="programs-section programs-builder-card" aria-label="Create custom program">
+            <h3 class="modal-section-title">Create Custom Program</h3>
+            <form id="program-builder-form" class="program-builder-form" novalidate>
+              <div class="form-field">
+                <label for="prog-name-input" class="form-label">Program Name</label>
+                <input
+                  id="prog-name-input"
+                  type="text"
+                  class="text-input"
+                  placeholder="e.g. Push &amp; Pull Strength"
+                  maxlength="60"
+                  required
+                />
+              </div>
+
+              <div class="form-field">
+                <label for="prog-desc-input" class="form-label">Short Description</label>
+                <input
+                  id="prog-desc-input"
+                  type="text"
+                  class="text-input"
+                  placeholder="e.g. 3 rounds of compound dumbbell lifts"
+                  maxlength="120"
+                />
+              </div>
+
+              <div class="form-field">
+                <span class="form-label">Add Exercise Step</span>
+                <div class="builder-step-row">
+                  <select
+                    id="prog-step-exercise"
+                    class="select-input builder-exercise-select"
+                    aria-label="Program step exercise"
+                  ></select>
+                  <label class="builder-num-field">
+                    <span class="builder-num-label">Sets</span>
+                    <input
+                      id="prog-step-sets"
+                      type="number"
+                      class="number-input"
+                      min="1"
+                      max="12"
+                      value="3"
+                    />
+                  </label>
+                  <label class="builder-num-field">
+                    <span id="prog-step-target-label" class="builder-num-label">Reps</span>
+                    <input
+                      id="prog-step-target"
+                      type="number"
+                      class="number-input"
+                      min="1"
+                      max="120"
+                      value="10"
+                    />
+                  </label>
+                  <button
+                    id="btn-add-prog-step"
+                    type="button"
+                    class="btn btn-secondary btn-compact"
+                  >
+                    + Add Exercise
+                  </button>
+                </div>
+              </div>
+
+              <ul id="prog-steps-list" class="prog-steps-list" aria-label="Program steps"></ul>
+              <p id="prog-builder-error" class="form-error" hidden></p>
+
+              <div class="builder-footer">
+                <button id="btn-save-program" type="submit" class="btn btn-primary">
+                  Save Program
+                </button>
+              </div>
+            </form>
+          </section>
         </div>
       </div>
     </div>
@@ -388,6 +575,8 @@
         </div>
       </div>
     </div>
+
+    <div id="app-toast" class="app-toast" role="status" aria-live="polite" hidden></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

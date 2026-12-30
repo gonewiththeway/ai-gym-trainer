@@ -58,8 +58,8 @@ function makePoseWithTorsoLean(torsoLeanDeg: number): NormalizedLandmark[] {
 }
 
 describe('MultiExercisePostureAnalyzer', () => {
-  it('defines all 12 simulator scenarios with exercise metadata', () => {
-    expect(SIMULATOR_SCENARIOS).toHaveLength(12);
+  it('defines all 24 simulator scenarios with exercise metadata', () => {
+    expect(SIMULATOR_SCENARIOS).toHaveLength(24);
     const byId = Object.fromEntries(SIMULATOR_SCENARIOS.map((s) => [s.id, s]));
     expect(byId['pushup-good'].exercise).toBe('pushup');
     expect(byId['pushup-hip-sag'].exercise).toBe('pushup');
