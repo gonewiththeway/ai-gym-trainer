@@ -1,30 +1,35 @@
 # CHECKPOINT
 
-Last updated (UTC): 2026-12-29T14:41:40Z
+Last updated (UTC): 2026-12-30T04:32:00Z
 
 ## Current Status
 
-- **Phase**: Dual-Camera Fusion (Mac Front + iPhone Side) Verified & Committed (`5aabebd`)
+- **Phase**: 5-Feature Release Verified & Committed (`b117e23`)
+- **Features Included**:
+  1. **Local Voice Feedback** (`src/ui/voiceCoach.ts`, Web Speech API with smart cooldowns + `#btn-voice` toggle)
+  2. **Bad-Rep Snapshot** (`src/ui/snapshotManager.ts`, worst-frame canvas capture per flawed rep + clickable `#snapshot-strip` & `#snapshot-modal` lightbox)
+  3. **4 Core Exercises + Auto-Detection** (`src/core/multiExerciseAnalyzer.ts`: Squat, Push-up, Plank with hold timer, Lunge, single & dual-camera fusion + `#exercise-select`)
+  4. **Strictness Toggle** (`Lenient` / `Standard` / `Strict` threshold scaling across all 4 exercises)
+  5. **Simple End-of-Set Summary** (`#summary-modal`: exercises, duration, reps/hold, good-form %, top 1–2 form fixes, bad-rep snapshot gallery, Start New Set)
 - **Verified Status**:
   - `npm run typecheck`: PASS (`tsc --noEmit`, exit 0)
-  - `npm test`: PASS (`24/24` tests in `tests/squatAnalyzer.test.ts` — 17 single-camera + 7 dual-camera fusion/fallback tests)
-  - `npm run build`: PASS (`vite build` in `1.37s`, `dist/assets/index-*.js` 178.93 kB / 55.27 kB gzip)
-  - Live Browser UI Check (`http://127.0.0.1:5173/?mode=simulate&layout=dual&scenario=dual-lean-and-valgus`): PASS — **0 console errors**, zero layout overflow at `1280x712`, verified simultaneous Front (`Knee Tracking` 58%) + Side (`Back / Torso Alignment` 58°) fault highlighting, `dual-good-squat` rep counting (`1 Total Reps`, `1 Good Posture`), and Dual Webcam controls.
-- **100% Local Pose Stack**: MediaPipe Pose Landmarker Lite (`public/models/pose_landmarker_lite.task`, 5.51 MB) + local WASM runtime (`public/wasm/`, 33 MB), populated locally via `npm run setup:assets`. Dual-Camera mode runs two independent local `LocalPoseDetector` instances (one per video stream).
+  - `npm test`: PASS (`35/35` tests across `tests/squatAnalyzer.test.ts` and `tests/multiExercise.test.ts`)
+  - `npm run build`: PASS (`vite build` in `1.28s`, `dist/assets/index-*.js` 227.45 kB / 67.82 kB gzip)
+  - Live Browser UI Check (`http://127.0.0.1:5173`): PASS — **0 console errors**, verified Push-up auto-detect + hip-sag snapshot lightbox, End-of-Set Summary + reset, Plank auto-detect + hold timer, Lunge auto-detect + reps, Voice toggle, and Strictness toggle.
 
 ## Key Files
 
 - [README.md](README.md) — macOS & iPhone Continuity Camera quickstart
 - [RUNBOOK.md](RUNBOOK.md) — exact setup, dev, test, and build commands
-- [src/core/types.ts](src/core/types.ts) — shared landmark, exercise, dual-camera fusion, and simulator types
-- [src/core/geometry.ts](src/core/geometry.ts) — angle math and automatic front/side view detection
-- [src/core/smoother.ts](src/core/smoother.ts) — EMA landmark smoother
-- [src/core/squatAnalyzer.ts](src/core/squatAnalyzer.ts) — single-view `analyze` + dual-camera `analyzeDual` fusion engine
-- [src/core/simulator.ts](src/core/simulator.ts) — 6 single-view + 4 synchronized dual-view pose scenarios
-- [src/vision/poseDetector.ts](src/vision/poseDetector.ts) — 100% local MediaPipe `PoseLandmarker` wrapper (GPU with CPU fallback)
-- [src/ui/skeletonRenderer.ts](src/ui/skeletonRenderer.ts) — single-view `renderPoseStage` + split-screen `renderDualPoseStage`
-- [src/main.ts](src/main.ts) — Single/Dual Webcam (with Mac + iPhone Continuity Camera auto-detection), Simulator, and Local Video orchestration
-- [tests/squatAnalyzer.test.ts](tests/squatAnalyzer.test.ts) — 24 unit tests
+- [src/core/types.ts](src/core/types.ts) — shared types for all 4 exercises, strictness, snapshots, and summary
+- [src/core/squatAnalyzer.ts](src/core/squatAnalyzer.ts) — Squat analyzer with single/dual fusion & strictness scaling
+- [src/core/multiExerciseAnalyzer.ts](src/core/multiExerciseAnalyzer.ts) — Push-up, Plank, Lunge, and Auto-Detection engine
+- [src/core/simulator.ts](src/core/simulator.ts) — 12 single-view + 4 dual-view pose scenarios
+- [src/ui/voiceCoach.ts](src/ui/voiceCoach.ts) — 100% local Web Speech API voice coaching
+- [src/ui/snapshotManager.ts](src/ui/snapshotManager.ts) — bad-rep worst-frame capture & set summary aggregation
+- [src/ui/skeletonRenderer.ts](src/ui/skeletonRenderer.ts) — single & dual skeleton stage renderer
+- [src/main.ts](src/main.ts) — full app orchestration
+- [tests/squatAnalyzer.test.ts](tests/squatAnalyzer.test.ts) & [tests/multiExercise.test.ts](tests/multiExercise.test.ts) — 35 unit tests
 
 ## Reproduction / Verification Commands
 
@@ -37,6 +42,5 @@ npm run dev
 
 ## Known Limitations
 
-- Currently focused exclusively on **Squat** exercise detection & posture correctness (by design for MVP).
-- Physical Mac + iPhone Continuity Camera capture could not be exercised inside the headless Linux VM; multi-stream fusion, fallback behavior, and split-screen rendering were verified via 24 unit tests and live browser Dual Simulator execution.
-- `public/wasm/` and `public/models/` are gitignored; run `npm run setup:assets` once on a fresh clone on macOS.
+- `public/wasm/` and `public/models/` are gitignored; run `npm run setup:assets` once on a fresh clone.
+- Voice output uses the browser's local `speechSynthesis` API (no-op in headless environments; requires user interaction in some Safari configurations).
