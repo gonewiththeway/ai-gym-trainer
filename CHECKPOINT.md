@@ -1,15 +1,15 @@
 # CHECKPOINT
 
-Last updated (UTC): 2026-12-30T12:00:35Z
+Last updated (UTC): 2026-12-30T15:10:45Z
 
 ## Current Status
 
-- **Phase**: Full-Body Home Gym (10 Exercises), Upgraded Auto-Detector, Local Rep History & Custom Programs Verified & Committed (`8fa4219`)
+- **Phase**: Open-Source (MIT) & Vercel-Ready Release Verified & Committed (`48c7a39`)
 - **Verified Status**:
   - `npm run typecheck`: PASS (`tsc --noEmit`, exit 0)
-  - `npm test`: PASS (`55/55` tests across 4 files: `squatAnalyzer.test.ts` 24, `multiExercise.test.ts` 11, `fullBodyExercises.test.ts` 15, `localStore.test.ts` 5)
-  - `npm run build`: PASS (`vite build` in `1.65s`, `dist/assets/index-*.js` 298.54 kB / 82.82 kB gzip)
-  - Live Browser UI Check (`http://127.0.0.1:5173`): PASS — **0 console errors**, verified 10-exercise body-part picker, Bicep Curl auto-detect + elbow-pin fault, live previous-rep badges (`R1 ✗`..`R8 ✗`), deduplicated bad-rep snapshots, `localStorage` Workout History with expandable rep-by-rep log, 3 built-in starter programs, Custom Program Builder (`"Quick Arms & Core"`), and Active Program Runner locking the exercise selector.
+  - `npm test`: PASS (`56/56` tests across 4 files: `squatAnalyzer.test.ts` 25, `multiExercise.test.ts` 11, `fullBodyExercises.test.ts` 15, `localStore.test.ts` 5)
+  - `npm run build`: PASS (`prebuild` copied 6 WASM files + verified `pose_landmarker_lite.task`, `vite build` 1.54s, `dist/models/` & `dist/wasm/` verified)
+  - **Open-Source & Privacy Audit**: Zero personal data/secrets in repo; MIT `LICENSE` added; dependencies verified MIT (`vite`, `vitest`) and Apache-2.0 (`@mediapipe/tasks-vision`, `typescript`).
 
 ## Key Files
 

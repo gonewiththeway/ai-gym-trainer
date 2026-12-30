@@ -12,10 +12,11 @@ Living task checklist for `ai-gym-trainer`.
 - [x] ~~Expand to 10 full-body home-gym exercises (add RDL, Glute Bridge, Bent-Over Row, Overhead Press, Lateral Raise, Bicep Curl) + upgraded sliding-window Auto-Detector with mid-rep lock + simulator & unit tests~~ — `npm test` passed 55/55 tests (`tests/fullBodyExercises.test.ts` 15/15 including zero Push-up→Plank flicker), commit `8fa4219`, `2026-12-30T12:00:30Z`
 - [x] ~~Add 100% local `localStorage` Workout History (complete rep-by-rep logs), live Previous Reps strip, and Custom Exercise Programs (3 starter programs + Custom Program Builder + Active Program Runner)~~ — implemented `src/storage/localStore.ts` (`tests/localStore.test.ts` 5/5), updated `snapshotManager.ts`, `voiceCoach.ts`, `skeletonRenderer.ts`, `index.html`, `style.css`, `main.ts`, commit `8fa4219`, `2026-12-30T12:00:30Z`
 - [x] ~~Verify typecheck, unit tests, production build, and live browser UI across all 3 features, then commit and push to GitHub~~ — `npm run typecheck` (exit 0), `npm test` (55/55 passed), `npm run build` (`vite build` 1.65s), and live browser check (0 console errors) passed, commit `8fa4219`, `2026-12-30T12:00:30Z`
+- [x] ~~Relax hip-tilt thresholds (`10.5°/15°` standard, `16°/22°` lenient), widen Lenient mode across all 10 exercises, add Continuity Camera USB tip tooltip, audit privacy & licenses, add MIT `LICENSE`, and add Vercel `prebuild` hook~~ — `npm run typecheck` (exit 0), `npm test` (56/56 passed), `npm run build` (auto-bundled `dist/models/` & `dist/wasm/` in 1.54s), commit `48c7a39`, `2026-12-30T15:10:41Z`
 
 ## Active Tasks
 
-- (None — all 10 full-body exercises, upgraded auto-detector, local rep history, and custom programs are verified and pushed.)
+- (None — ready to open-source under MIT and deploy free on Vercel.)
 
 ## Blockers
 
