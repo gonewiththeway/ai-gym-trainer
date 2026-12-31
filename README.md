@@ -48,4 +48,4 @@ See [RUNBOOK.md](RUNBOOK.md) for exact build, typecheck, and test commands, and 
 
 ## License
 
-Released under the [MIT License](LICENSE). Uses Google MediaPipe Pose Landmarker (`@mediapipe/tasks-vision`) and TypeScript (Apache-2.0), plus Vite and Vitest (MIT).
+Released under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Uses Google MediaPipe Pose Landmarker (`@mediapipe/tasks-vision`) and TypeScript (Apache-2.0), plus Vite and Vitest (MIT).
